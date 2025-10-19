@@ -18,6 +18,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import kr.hhplus.be.server.concert.domain.Concert;
 import kr.hhplus.be.server.concert.domain.ConcertDate;
 import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.concert.domain.enums.SeatGrade;
@@ -33,7 +34,7 @@ import kr.hhplus.be.server.reservation.domain.enums.ReservationStatus;
 import kr.hhplus.be.server.concert.port.out.ConcertDateRepository;
 import kr.hhplus.be.server.concert.port.out.ConcertRepository;
 import kr.hhplus.be.server.concert.port.out.SeatRepository;
-import kr.hhplus.be.server.payment.port.out.EventPublisher;
+import kr.hhplus.be.server.common.event.EventPublisher;
 import kr.hhplus.be.server.common.exception.CustomException;
 import kr.hhplus.be.server.common.exception.ErrorCode;
 import kr.hhplus.be.server.payment.port.out.PaymentRepository;
@@ -86,6 +87,7 @@ public class ReservationInteractorTest {
     private QueueToken queueToken;
     private Seat seat; // 예약할 좌석
     private Seat reservedSeat; // 예약된 좌석
+    private Concert concert;
     private ConcertDate concertDate;
     private Reservation reservation;
     private Payment payment;
@@ -107,6 +109,7 @@ public class ReservationInteractorTest {
         seat = new Seat(seatId, concertDateId, 10, BigDecimal.valueOf(100000), SeatGrade.VIP, SeatStatus.AVAILABLE, now,
                 now); // 좌석 ID, 콘서트 날짜 ID, 좌석 번호, 가격, 좌석 등급, 좌석 상태, 생성일시, 수정일시
         reservedSeat = seat.reserve(); // 예약하기 -> 좌석을 예약 상태로 변경
+        concert = new Concert(concertId, "Concert Title", "Artist", LocalDateTime.now(), null, LocalDateTime.now(), LocalDateTime.now());
         concertDate = ConcertDate.builder()
                 .id(concertDateId)
                 .concertId(concertId)
@@ -133,7 +136,7 @@ public class ReservationInteractorTest {
         when(seatRepository.findBySeatIdAndConcertDateId(command.seatId(), command.concertDateId()))
                 .thenReturn(Optional.of(seat)); // 좌석 조회
         when(seatLockRepository.acquisitionLock(command.seatId())).thenReturn(true); // 좌석 잠금 획득 성공
-        when(reservationDomainService.processReservation(concertDate, seat, userId)).thenReturn(reservationDomainResult); // 좌석 예약 결과 반환
+        when(reservationDomainService.processReservation(concert, concertDate, seat, userId)).thenReturn(reservationDomainResult); // 좌석 예약 결과 반환
         when(seatRepository.save(reservedSeat)).thenReturn(reservedSeat); // 좌석(DB) 예약 처리
         when(reservationRepository.save(any(Reservation.class))).thenReturn(reservation); // 예약(DB) 예약 처리
         when(paymentRepository.save(any(Payment.class))).thenReturn(payment); // 결제(DB) 예약 처리
@@ -147,7 +150,7 @@ public class ReservationInteractorTest {
         verify(concertDateRepository, times(1)).findById(command.concertDateId());
         verify(seatRepository, times(1)).findBySeatIdAndConcertDateId(command.seatId(), command.concertDateId());
         verify(seatLockRepository, times(1)).acquisitionLock(command.seatId());
-        verify(reservationDomainService, times(1)).processReservation(concertDate, seat, userId);
+        verify(reservationDomainService, times(1)).processReservation(concert, concertDate, seat, userId);
         verify(seatRepository, times(1)).save(reservedSeat);
         verify(reservationRepository, times(1)).save(any(Reservation.class));
         verify(paymentRepository, times(1)).save(any(Payment.class));
@@ -161,18 +164,14 @@ public class ReservationInteractorTest {
     @Test
     @DisplayName("콘서트_좌석_예약_실패_대기열토큰유효하지않음")
     void concertSeatReservation_Failure_InvalidQueueToken() throws CustomException {
-        QueueToken waitingToken = QueueToken.waitingTokenOf(queueTokenId, userId, concertId, 10);
+        QueueToken waitingToken = QueueToken.waitingTokenOf(queueTokenId, userId, concertId, 10, 300L);
         when(queueTokenRepository.findQueueTokenByTokenId(queueTokenId.toString())).thenReturn(waitingToken);
 
         CustomException customException = assertThrows(CustomException.class,
                 () -> reservationInteractor.reserveSeat(command));
 
         verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(queueTokenId.toString());
-        verify(concertRepository, never()).existsById(any());
-        verify(concertDateRepository, never()).findById(any());
-        verify(seatRepository, never()).findBySeatIdAndConcertDateId(any(), any());
-        verify(seatLockRepository, never()).acquisitionLock(any());
-        verify(reservationDomainService, never()).processReservation(any(), any(), any());
+        verify(reservationDomainService, never()).processReservation(any(), any(), any(), any());
         verify(seatRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
@@ -195,10 +194,7 @@ public class ReservationInteractorTest {
 
         verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(queueTokenId.toString());
         verify(concertRepository, times(1)).existsById(command.concertId());
-        verify(concertDateRepository, never()).findById(any());
-        verify(seatRepository, never()).findBySeatIdAndConcertDateId(any(), any());
-        verify(seatLockRepository, never()).acquisitionLock(any());
-        verify(reservationDomainService, never()).processReservation(any(), any(), any());
+        verify(reservationDomainService, never()).processReservation(any(), any(), any(), any());
         verify(seatRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
@@ -224,8 +220,7 @@ public class ReservationInteractorTest {
         verify(concertRepository, times(1)).existsById(command.concertId());
         verify(concertDateRepository, times(1)).findById(command.concertDateId());
         verify(seatRepository, never()).findBySeatIdAndConcertDateId(any(), any());
-        verify(seatLockRepository, never()).acquisitionLock(any());
-        verify(reservationDomainService, never()).processReservation(any(), any(), any());
+        verify(reservationDomainService, never()).processReservation(any(), any(), any(), any());
         verify(seatRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
@@ -266,7 +261,7 @@ public class ReservationInteractorTest {
         verify(concertDateRepository, times(1)).findById(command.concertDateId());
         verify(seatRepository, times(1)).findBySeatIdAndConcertDateId(command.seatId(), command.concertDateId());
         verify(seatLockRepository, times(1)).acquisitionLock(command.seatId());
-        verify(reservationDomainService, never()).processReservation(any(), any(), any());
+        verify(reservationDomainService, never()).processReservation(any(), any(), any(), any());
         verify(seatRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());

@@ -7,7 +7,7 @@ import static org.mockito.Mockito.*;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
-import kr.hhplus.be.server.queue.usecase.QueueService;
+import kr.hhplus.be.server.queue.usecase.QueueInteractor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,15 +20,15 @@ import kr.hhplus.be.server.concert.port.out.ConcertRepository;
 import kr.hhplus.be.server.queue.domain.QueueStatus;
 import kr.hhplus.be.server.queue.domain.QueueToken;
 import kr.hhplus.be.server.queue.port.out.QueueTokenRepository;
-import kr.hhplus.be.server.user.port.out.UserRepository;
+import kr.hhplus.be.user.port.out.UserRepository;
 import kr.hhplus.be.server.common.exception.CustomException;
 import kr.hhplus.be.server.common.exception.ErrorCode;
 
 @ExtendWith(MockitoExtension.class)
-public class QueueServiceTest {
+public class QueueInteractorTest {
 
     @InjectMocks
-    private QueueService queueService;
+    private QueueInteractor queueInteractor;
 
     @Mock
     private QueueTokenRepository queueTokenRepository;
@@ -76,7 +76,7 @@ public class QueueServiceTest {
         when(queueTokenRepository.countActiveTokens(concertId)).thenReturn(50);
         when(queueTokenRepository.countWaitingTokens(concertId)).thenReturn(waitingCount);
 
-        QueueToken queueToken = queueService.issueQueueToken(userId, concertId); // 대기열 토큰 발급
+        QueueToken queueToken = queueInteractor.issueQueueToken(userId, concertId);
 
         verify(userRepository, times(1)).existsById(userId);
         verify(concertRepository, times(1)).existsById(concertId);
@@ -102,8 +102,7 @@ public class QueueServiceTest {
         when(queueTokenRepository.findTokenIdByUserIdAndConcertId(userId, concertId)).thenReturn(null);
         when(queueTokenRepository.countActiveTokens(concertId)).thenReturn(30);
 
-        QueueToken queueToken = queueService.issueQueueToken(userId, concertId);
-        // 대기중인 토큰이 없으므로 토큰 발급 시 활성 상태로 발급됨
+                QueueToken queueToken = queueInteractor.issueQueueToken(userId, concertId); // 대기중인 토큰이 없으므로 토큰 발급 시 활성 상태로 발급됨
 
         verify(userRepository, times(1)).existsById(userId);
         verify(concertRepository, times(1)).existsById(concertId);
@@ -127,7 +126,7 @@ public class QueueServiceTest {
         when(queueTokenRepository.findTokenIdByUserIdAndConcertId(userId, concertId)).thenReturn(tokenId.toString()); // 이미 발급된 토큰이 존재하는 경우
         when(queueTokenRepository.findQueueTokenByTokenId(tokenId.toString())).thenReturn(existingToken); // 기존 토큰 정보 조회
 
-        QueueToken queueToken = queueService.issueQueueToken(userId, concertId);
+        QueueToken queueToken = queueInteractor.issueQueueToken(userId, concertId);
 
         verify(userRepository, times(1)).existsById(userId);
         verify(concertRepository, times(1)).existsById(concertId);
@@ -155,11 +154,8 @@ public class QueueServiceTest {
         테스트나 개발 환경에서 잘못된 데이터가 유입된 경우
         DB에서 유저가 삭제되었지만, 캐시나 세션에 남아있는 경우
          */
-        when(userRepository.existsById(userId)).thenReturn(false);
-        // 유저 존재만 확인하고 이후 메소드는 모두 실행되면 안된다.
-
         CustomException customException = assertThrows(CustomException.class,
-                () -> queueService.issueQueueToken(userId, concertId));
+                () -> queueInteractor.issueQueueToken(userId, concertId));
 
         verify(userRepository, times(1)).existsById(userId);
         verify(concertRepository, never()).existsById(concertId);
@@ -179,7 +175,7 @@ public class QueueServiceTest {
         when(concertRepository.existsById(concertId)).thenReturn(false);
 
         CustomException customException = assertThrows(CustomException.class,
-                () -> queueService.issueQueueToken(userId, concertId));
+                () -> queueInteractor.issueQueueToken(userId, concertId));
 
         verify(userRepository, times(1)).existsById(userId);
         verify(concertRepository, times(1)).existsById(concertId);

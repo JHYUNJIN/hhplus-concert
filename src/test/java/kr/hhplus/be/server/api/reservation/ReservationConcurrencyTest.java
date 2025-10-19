@@ -39,8 +39,8 @@ import kr.hhplus.be.server.reservation.port.out.ReservationRepository;
 import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.concert.port.out.SeatRepository;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.server.user.domain.User;
-import kr.hhplus.be.server.user.port.out.UserRepository;
+import kr.hhplus.be.user.domain.User;
+import kr.hhplus.be.user.port.out.UserRepository;
 
 @SpringBootTest(properties = {
         "spring.jpa.hibernate.ddl-auto=create-drop"

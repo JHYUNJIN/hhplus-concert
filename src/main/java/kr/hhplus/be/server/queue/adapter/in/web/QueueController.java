@@ -23,7 +23,7 @@ import java.util.UUID;
 @Tag(name = "Queue API", description = "대기열 관련 API")
 public class QueueController {
 
-    private final QueueInteractor queueService;
+    private final QueueInteractor queueInteractor;
 
     @Operation(
             summary = "콘서트 대기열 토큰 발급",
@@ -49,7 +49,7 @@ public class QueueController {
             @PathVariable UUID concertId,
             @PathVariable UUID userId
     ) throws CustomException {
-        QueueToken queueToken = queueService.issueQueueToken(userId, concertId);
+        QueueToken queueToken = queueInteractor.issueQueueToken(userId, concertId);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(QueueTokenResponse.from(queueToken));
     }
@@ -81,7 +81,7 @@ public class QueueController {
         final String parsedQueueToken = queueToken.startsWith("Bearer ")
                 ? queueToken.substring("Bearer ".length())
                 : queueToken;
-        QueueToken result = queueService.getQueueInfo(concertId, parsedQueueToken);
+        QueueToken result = queueInteractor.getQueueInfo(concertId, parsedQueueToken);
 
         return ResponseEntity.ok(QueueTokenResponse.from(result));
     }

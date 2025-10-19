@@ -19,9 +19,9 @@ import kr.hhplus.be.server.reservation.domain.Reservation;
 import kr.hhplus.be.server.reservation.port.out.ReservationRepository;
 import kr.hhplus.be.server.reservation.domain.enums.ReservationStatus;
 import kr.hhplus.be.server.reservation.port.out.SeatHoldRepository;
-import kr.hhplus.be.server.user.domain.User;
-import kr.hhplus.be.server.user.port.out.UserRepository;
-import kr.hhplus.be.server.payment.port.out.EventPublisher;
+import kr.hhplus.be.user.domain.User;
+import kr.hhplus.be.user.port.out.UserRepository;
+import kr.hhplus.be.server.common.event.EventPublisher;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentCommand;
 import kr.hhplus.be.server.payment.port.in.PaymentOutput;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentResult;
@@ -95,7 +95,7 @@ class PaymentInteractorTest {
         LocalDateTime now = LocalDateTime.now();
         paymentCommand = new PaymentCommand(reservationId, queueTokenId.toString());
         queueToken = QueueToken.activeTokenOf(queueTokenId, userId, concertId, 1000000);
-        reservation = new Reservation(reservationId, userId, seatId, ReservationStatus.PENDING, now, now); // 예약 대기 상태로 설정
+        reservation = new Reservation(reservationId, userId, seatId, ReservationStatus.PENDING, now, now, now.plusMinutes(5)); // 예약 대기 상태로 설정
         user = new User(userId, BigDecimal.valueOf(100000), now, now);
         payment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000), PaymentStatus.PENDING, null,
                 now, now); // 결제 대기 상태로 설정
@@ -109,12 +109,12 @@ class PaymentInteractorTest {
         Payment successPayment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000),
                 PaymentStatus.SUCCESS, null, LocalDateTime.now(), LocalDateTime.now()); // 결제 성공 상태로 설정
         Reservation successReservation = new Reservation(reservationId, userId, seatId, ReservationStatus.SUCCESS,
-                LocalDateTime.now(), LocalDateTime.now()); // 예약 성공 상태로 설정
+                LocalDateTime.now(), LocalDateTime.now(), LocalDateTime.now().plusMinutes(5)); // 예약 성공 상태로 설정
         Seat successSeat = new Seat(seatId, concertDateId, 10, BigDecimal.valueOf(10000), SeatGrade.VIP,
                 SeatStatus.ASSIGNED, LocalDateTime.now(), LocalDateTime.now()); // 좌석 배정 완료 상태로 설정
         User successUser = new User(userId, BigDecimal.valueOf(90000), LocalDateTime.now(), LocalDateTime.now()); // 잔액 차감 후 상태
 
-        PaymentDomainResult domainResult = new PaymentDomainResult(successUser, successReservation, successPayment,
+        PaymentDomainResult domainResult = new PaymentDomainResult(queueToken, userId, successReservation, successPayment,
                 successSeat);
 
         when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
@@ -123,7 +123,7 @@ class PaymentInteractorTest {
         when(seatRepository.findById(reservation.seatId())).thenReturn(Optional.of(seat));
         when(userRepository.findById(queueToken.userId())).thenReturn(Optional.of(user));
         when(seatHoldRepository.isHoldSeat(seat.id(), user.id())).thenReturn(true);
-        when(paymentDomainService.processPayment(reservation, payment, seat, user)).thenReturn(domainResult);
+        when(paymentDomainService.processPayment(reservation, payment, seat, userId, user.amount(), queueToken)).thenReturn(domainResult);
         when(reservationRepository.save(successReservation)).thenReturn(successReservation);
         when(paymentRepository.save(successPayment)).thenReturn(successPayment);
         when(seatRepository.save(successSeat)).thenReturn(successSeat);
@@ -137,7 +137,7 @@ class PaymentInteractorTest {
         verify(seatRepository, times(1)).findById(reservation.seatId());
         verify(userRepository, times(1)).findById(queueToken.userId());
         verify(seatHoldRepository, times(1)).isHoldSeat(seat.id(), user.id());
-        verify(paymentDomainService, times(1)).processPayment(reservation, payment, seat, user);
+        verify(paymentDomainService, times(1)).processPayment(reservation, payment, seat, userId, user.amount(), queueToken);
         verify(userRepository, times(1)).save(successUser);
         verify(paymentRepository, times(1)).save(successPayment);
         verify(reservationRepository, times(1)).save(successReservation);
@@ -152,7 +152,7 @@ class PaymentInteractorTest {
     @Test
     @DisplayName("결제_실패_대기열토큰유효하지않음")
     void payment_Failure_InvalidQueueToken() throws Exception {
-        QueueToken waitingToken = QueueToken.waitingTokenOf(queueTokenId, userId, concertId, 10);
+        QueueToken waitingToken = QueueToken.waitingTokenOf(queueTokenId, userId, concertId, 10, 300L);
 
         when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(waitingToken);
 
@@ -165,7 +165,7 @@ class PaymentInteractorTest {
         verify(seatRepository, never()).findById(any());
         verify(userRepository, never()).findById(any());
         verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any());
+        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
         verify(userRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
@@ -193,7 +193,7 @@ class PaymentInteractorTest {
         verify(seatRepository, never()).findById(any());
         verify(userRepository, never()).findById(any());
         verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any());
+        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.RESERVATION_NOT_FOUND);
     }
@@ -214,7 +214,7 @@ class PaymentInteractorTest {
         verify(seatRepository, never()).findById(any());
         verify(userRepository, never()).findById(any());
         verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any());
+        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
         verify(userRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
@@ -245,7 +245,7 @@ class PaymentInteractorTest {
         verify(userRepository, never()).findById(any());
         verify(seatHoldRepository, never()).isHoldSeat(any(), any());
         verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any());
+        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
         verify(userRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
@@ -276,7 +276,7 @@ class PaymentInteractorTest {
         verify(seatRepository, times(1)).findById(reservation.seatId());
         verify(userRepository, times(1)).findById(queueToken.userId());
         verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any());
+        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
         verify(userRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());
@@ -308,7 +308,7 @@ class PaymentInteractorTest {
         verify(seatRepository, times(1)).findById(reservation.seatId());
         verify(userRepository, times(1)).findById(queueToken.userId());
         verify(seatHoldRepository, times(1)).isHoldSeat(seat.id(), user.id());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any());
+        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
         verify(userRepository, never()).save(any());
         verify(paymentRepository, never()).save(any());
         verify(reservationRepository, never()).save(any());

@@ -15,7 +15,7 @@ import kr.hhplus.be.server.reservation.domain.enums.ReservationStatus;
 import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.concert.domain.enums.SeatGrade;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.server.user.domain.User;
+import kr.hhplus.be.user.domain.User;
 
 // 테스트에서 사용할 도메인 객체를 생성하는 팩토리 클래스
 // 반복되는 테스트 데이터 생성을 간소화하고 일관성을 제공함

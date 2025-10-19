@@ -19,8 +19,8 @@ import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.reservation.port.out.SeatHoldRepository;
 import kr.hhplus.be.server.concert.port.out.SeatRepository;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.server.user.domain.User;
-import kr.hhplus.be.server.user.port.out.UserRepository;
+import kr.hhplus.be.user.domain.User;
+import kr.hhplus.be.user.port.out.UserRepository;
 import kr.hhplus.be.server.queue.adapter.out.persistence.RedisAtomicQueueTokenRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -174,7 +174,7 @@ class PaymentIntegrationTest {
     @DisplayName("결제_실패_대기열토큰활성상태아님")
     void payment_Failure_InvalidQueueToken() throws Exception {
         UUID waitingTokenId = UUID.randomUUID();
-        QueueToken waitingToken = QueueToken.waitingTokenOf(waitingTokenId, userId, concertId, 1);
+        QueueToken waitingToken = QueueToken.waitingTokenOf(waitingTokenId, userId, concertId, 1, 300L);
         queueTokenRepository.save(waitingToken);
 
         mockMvc.perform(post("/api/v1/payments/{reservationId}", reservationId)

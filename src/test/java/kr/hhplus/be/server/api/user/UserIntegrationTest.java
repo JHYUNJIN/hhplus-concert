@@ -22,9 +22,9 @@ import org.testcontainers.utility.TestcontainersConfiguration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import kr.hhplus.be.server.user.adapter.in.web.request.ChargePointRequest;
-import kr.hhplus.be.server.user.domain.User;
-import kr.hhplus.be.server.user.port.out.UserRepository;
+import kr.hhplus.be.user.adapter.in.web.request.ChargePointRequest;
+import kr.hhplus.be.user.domain.User;
+import kr.hhplus.be.user.port.out.UserRepository;
 import kr.hhplus.be.server.common.exception.ErrorCode;
 
 @SpringBootTest(properties = {

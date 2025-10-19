@@ -2,6 +2,7 @@ package kr.hhplus.be.server.domain.reservation;
 
 import kr.hhplus.be.server.common.exception.CustomException;
 import kr.hhplus.be.server.common.exception.ErrorCode;
+import kr.hhplus.be.server.concert.domain.Concert;
 import kr.hhplus.be.server.concert.domain.ConcertDate;
 import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.concert.domain.enums.SeatGrade;
@@ -34,6 +35,7 @@ class ReservationDomainServiceTest {
     private UUID concertId;
     private UUID concertDateId;
     private UUID seatId;
+    private Concert concert;
     private ConcertDate concertDate;
     private Seat availableSeat;
 
@@ -45,6 +47,7 @@ class ReservationDomainServiceTest {
         concertDateId = UUID.randomUUID();
         seatId = UUID.randomUUID();
 
+        concert = new Concert(concertId, "Concert Title", "Artist", LocalDateTime.now(), null, LocalDateTime.now(), LocalDateTime.now());
         concertDate = ConcertDate.builder()
                 .id(concertDateId)
                 .concertId(concertId)
@@ -69,7 +72,7 @@ class ReservationDomainServiceTest {
     @Test
     @DisplayName("예약_처리_성공")
     void processReservation_Success() throws CustomException {
-        ReservationDomainResult result = reservationDomainService.processReservation(concertDate, availableSeat, userId);
+        ReservationDomainResult result = reservationDomainService.processReservation(concert, concertDate, availableSeat, userId);
 
         assertThat(result).isNotNull();
 
@@ -97,7 +100,7 @@ class ReservationDomainServiceTest {
                 .build();
 
         CustomException customException = assertThrows(CustomException.class,
-                () -> reservationDomainService.processReservation(concertDate, reservedSeat, userId));
+                () -> reservationDomainService.processReservation(concert, concertDate, reservedSeat, userId));
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.ALREADY_RESERVED_SEAT);
     }
@@ -117,7 +120,7 @@ class ReservationDomainServiceTest {
                 .build();
 
         CustomException customException = assertThrows(CustomException.class,
-                () -> reservationDomainService.processReservation(concertDate, assignedSeat, userId));
+                () -> reservationDomainService.processReservation(concert, concertDate, assignedSeat, userId));
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.ALREADY_RESERVED_SEAT);
     }
@@ -135,7 +138,7 @@ class ReservationDomainServiceTest {
                 .build();
 
         CustomException customException = assertThrows(CustomException.class,
-                () -> reservationDomainService.processReservation(expiredConcertDate, availableSeat, userId));
+                () -> reservationDomainService.processReservation(concert, expiredConcertDate, availableSeat, userId));
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.OVER_DEADLINE);
     }
@@ -154,7 +157,7 @@ class ReservationDomainServiceTest {
 
         // 마감시간이 임박한 상태에서도 예약이 성공해야 함, 예외가 발생하지 않아야 테스트가 통과함을 검증
         assertThatNoException().isThrownBy(() ->
-                reservationDomainService.processReservation(nearDeadlineConcertDate, availableSeat, userId)
+                reservationDomainService.processReservation(concert, nearDeadlineConcertDate, availableSeat, userId)
         );
 
         ConcertDate pastDeadlineConcertDate = ConcertDate.builder()
@@ -167,7 +170,7 @@ class ReservationDomainServiceTest {
                 .build();
 
         CustomException customException = assertThrows(CustomException.class,
-                () -> reservationDomainService.processReservation(pastDeadlineConcertDate, availableSeat, userId));
+                () -> reservationDomainService.processReservation(concert, pastDeadlineConcertDate, availableSeat, userId));
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.OVER_DEADLINE);
     }
