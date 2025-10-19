@@ -73,6 +73,11 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+tasks.withType<Test> {
+    useJUnitPlatform()
+    systemProperty("user.timezone", "UTC")
+}
+
 subprojects {
     apply(plugin = "java")
     apply(plugin = "org.springframework.boot")
