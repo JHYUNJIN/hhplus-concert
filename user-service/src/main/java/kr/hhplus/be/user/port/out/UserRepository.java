@@ -1,6 +1,6 @@
 package kr.hhplus.be.user.port.out;
 
-import kr.hhplus.be.server.user.domain.User;
+import kr.hhplus.be.user.domain.User;
 
 import java.math.BigDecimal;
 import java.util.Optional;

@@ -1,6 +1,6 @@
 package kr.hhplus.be.user.adapter.out.persistence;
 
-import kr.hhplus.be.server.user.domain.User;
+import kr.hhplus.be.user.domain.User;
 import kr.hhplus.be.user.port.out.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;

@@ -1,4 +1,4 @@
-package kr.hhplus.be.server.user.domain;
+package kr.hhplus.be.user.domain;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;

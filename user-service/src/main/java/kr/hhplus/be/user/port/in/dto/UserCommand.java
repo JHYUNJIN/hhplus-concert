@@ -1,4 +1,4 @@
-package kr.hhplus.be.server.user.port.in.dto;
+package kr.hhplus.be.user.port.in.dto;
 
 import lombok.*;
 

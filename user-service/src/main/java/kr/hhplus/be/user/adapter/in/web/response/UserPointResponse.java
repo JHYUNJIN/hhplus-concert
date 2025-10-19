@@ -1,10 +1,10 @@
-package kr.hhplus.be.server.user.adapter.in.web.response;
+package kr.hhplus.be.user.adapter.in.web.response;
 
 import java.math.BigDecimal;
 import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import kr.hhplus.be.server.user.domain.User;
+import kr.hhplus.be.user.domain.User;
 import lombok.Builder;
 
 @Builder
