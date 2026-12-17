@@ -1,0 +1,38 @@
+# 테스트 전용 설정. config 서버와 Eureka 없이 컨텍스트가 뜨도록 함.
+# MySQL과 Redis 접속 정보는 TestcontainersConfiguration이 시스템 프로퍼티로 주입함.
+spring:
+  application:
+    name: hhplus
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  config:
+    import: ""
+  flyway:
+    enabled: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id:
+        concert-rank: ranking-update-group
+        data-platform: data-platform-group
+        payment-compensator: payment-compensator-group
+        post-payment-cleanup: post-payment-cleanup-group
+        reservation-created: reservation-created-group
+
+eureka:
+  client:
+    enabled: false
+
+external-api:
+  data-platform:
+    base-url: http://localhost:8080
+
+user-service:
+  url: http://localhost:8081
