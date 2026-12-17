@@ -17,7 +17,7 @@ public record Concert(
 ) {
 
     public boolean isOpen() {
-        return openTime.isAfter(LocalDateTime.now());
+        return !openTime.isAfter(LocalDateTime.now()); // 오픈 시간이 지났거나 같으면 예약 가능
     }
 
     public Concert soldOut(LocalDateTime soldOutTime) {
