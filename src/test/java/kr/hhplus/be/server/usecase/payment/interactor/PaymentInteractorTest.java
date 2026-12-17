@@ -1,30 +1,24 @@
 package kr.hhplus.be.server.usecase.payment.interactor;
 
+import kr.hhplus.be.server.common.event.EventPublisher;
 import kr.hhplus.be.server.common.exception.CustomException;
 import kr.hhplus.be.server.common.exception.ErrorCode;
 import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.concert.domain.enums.SeatGrade;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.server.concert.port.out.SeatRepository;
-import kr.hhplus.be.server.payment.domain.enums.PaymentStatus;
-import kr.hhplus.be.server.payment.domain.PaymentSuccessEvent;
 import kr.hhplus.be.server.payment.domain.Payment;
-import kr.hhplus.be.server.payment.port.in.dto.PaymentDomainResult;
-import kr.hhplus.be.server.payment.port.out.PaymentRepository;
-import kr.hhplus.be.server.payment.usecase.PaymentDomainService;
-import kr.hhplus.be.server.payment.usecase.PaymentInteractor;
-import kr.hhplus.be.server.queue.domain.QueueToken;
-import kr.hhplus.be.server.queue.port.out.QueueTokenRepository;
-import kr.hhplus.be.server.reservation.domain.Reservation;
-import kr.hhplus.be.server.reservation.port.out.ReservationRepository;
-import kr.hhplus.be.server.reservation.domain.enums.ReservationStatus;
-import kr.hhplus.be.server.reservation.port.out.SeatHoldRepository;
-import kr.hhplus.be.user.domain.User;
-import kr.hhplus.be.user.port.out.UserRepository;
-import kr.hhplus.be.server.common.event.EventPublisher;
+import kr.hhplus.be.server.payment.domain.PaymentSuccessEvent;
+import kr.hhplus.be.server.payment.domain.enums.PaymentStatus;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentCommand;
-import kr.hhplus.be.server.payment.port.in.PaymentOutput;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentResult;
+import kr.hhplus.be.server.payment.port.in.dto.PaymentTransactionResult;
+import kr.hhplus.be.server.payment.usecase.PaymentInteractor;
+import kr.hhplus.be.server.payment.usecase.PaymentManager;
+import kr.hhplus.be.server.queue.adapter.out.persistence.QueueTokenManager;
+import kr.hhplus.be.server.queue.domain.QueueToken;
+import kr.hhplus.be.server.reservation.domain.Reservation;
+import kr.hhplus.be.server.reservation.domain.enums.ReservationStatus;
+import kr.hhplus.be.server.reservation.usecase.DistributedLockManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,13 +29,19 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+/**
+ * PaymentInteractor는 토큰 검증, 분산락, 결제 트랜잭션 위임, 이벤트 발행만 담당함.
+ * 결제 세부 단계(예약, 결제, 좌석 조회 등)는 PaymentManagerTest에서 검증함.
+ */
 @ExtendWith(MockitoExtension.class)
 class PaymentInteractorTest {
 
@@ -49,25 +49,14 @@ class PaymentInteractorTest {
     private PaymentInteractor paymentInteractor;
 
     @Mock
-    private QueueTokenRepository queueTokenRepository;
-    @Mock
-    private SeatHoldRepository seatHoldRepository;
-    @Mock
-    private ReservationRepository reservationRepository;
-    @Mock
-    private UserRepository userRepository;
-    @Mock
-    private SeatRepository seatRepository;
-    @Mock
-    private PaymentRepository paymentRepository;
-    @Mock
-    private PaymentOutput paymentOutput;
-    @Mock
-    private PaymentDomainService paymentDomainService;
-    @Mock
     private EventPublisher eventPublisher;
+    @Mock
+    private PaymentManager paymentManager;
+    @Mock
+    private QueueTokenManager queueTokenManager;
+    @Mock
+    private DistributedLockManager distributedLockManager;
 
-    // 결제 테스트에 필요한 데이터
     private UUID reservationId;
     private UUID queueTokenId;
     private UUID userId;
@@ -77,10 +66,6 @@ class PaymentInteractorTest {
     private UUID concertDateId;
     private PaymentCommand paymentCommand;
     private QueueToken queueToken;
-    private Reservation reservation;
-    private User user;
-    private Payment payment;
-    private Seat seat;
 
     @BeforeEach
     void beforeEach() {
@@ -92,61 +77,42 @@ class PaymentInteractorTest {
         paymentId = UUID.randomUUID();
         concertDateId = UUID.randomUUID();
 
-        LocalDateTime now = LocalDateTime.now();
         paymentCommand = new PaymentCommand(reservationId, queueTokenId.toString());
         queueToken = QueueToken.activeTokenOf(queueTokenId, userId, concertId, 1000000);
-        reservation = new Reservation(reservationId, userId, seatId, ReservationStatus.PENDING, now, now, now.plusMinutes(5)); // 예약 대기 상태로 설정
-        user = new User(userId, BigDecimal.valueOf(100000), now, now);
-        payment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000), PaymentStatus.PENDING, null,
-                now, now); // 결제 대기 상태로 설정
-        seat = new Seat(seatId, concertDateId, 10, BigDecimal.valueOf(10000), SeatGrade.VIP, SeatStatus.RESERVED, now,
-                now); // 좌석 예약 상태로 설정
+    }
+
+    // 분산락 매니저가 락 안의 로직을 그대로 실행하도록 설정
+    private void stubLockExecutesTransaction() throws Exception {
+        when(distributedLockManager.executeWithLockHasReturn(anyString(), any()))
+                .thenAnswer(invocation -> ((Callable<?>) invocation.getArgument(1)).call());
     }
 
     @Test
     @DisplayName("결제_성공")
     void payment_Success() throws Exception {
-        Payment successPayment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000),
-                PaymentStatus.SUCCESS, null, LocalDateTime.now(), LocalDateTime.now()); // 결제 성공 상태로 설정
-        Reservation successReservation = new Reservation(reservationId, userId, seatId, ReservationStatus.SUCCESS,
-                LocalDateTime.now(), LocalDateTime.now(), LocalDateTime.now().plusMinutes(5)); // 예약 성공 상태로 설정
-        Seat successSeat = new Seat(seatId, concertDateId, 10, BigDecimal.valueOf(10000), SeatGrade.VIP,
-                SeatStatus.ASSIGNED, LocalDateTime.now(), LocalDateTime.now()); // 좌석 배정 완료 상태로 설정
-        User successUser = new User(userId, BigDecimal.valueOf(90000), LocalDateTime.now(), LocalDateTime.now()); // 잔액 차감 후 상태
+        LocalDateTime now = LocalDateTime.now();
+        PaymentTransactionResult transactionResult = new PaymentTransactionResult(
+                new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000), PaymentStatus.SUCCESS, null, now, now),
+                new Reservation(reservationId, userId, seatId, ReservationStatus.SUCCESS, now, now, now.plusMinutes(5)),
+                new Seat(seatId, concertDateId, 10, BigDecimal.valueOf(10000), SeatGrade.VIP, SeatStatus.ASSIGNED, now, now),
+                userId,
+                queueToken);
 
-        PaymentDomainResult domainResult = new PaymentDomainResult(queueToken, userId, successReservation, successPayment,
-                successSeat);
+        stubLockExecutesTransaction();
+        when(queueTokenManager.getQueueToken(paymentCommand.queueTokenId())).thenReturn(queueToken);
+        when(paymentManager.processPayment(paymentCommand, queueToken)).thenReturn(transactionResult);
 
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
-        when(reservationRepository.findById(paymentCommand.reservationId())).thenReturn(Optional.of(reservation));
-        when(paymentRepository.findByReservationId(reservation.id())).thenReturn(Optional.of(payment));
-        when(seatRepository.findById(reservation.seatId())).thenReturn(Optional.of(seat));
-        when(userRepository.findById(queueToken.userId())).thenReturn(Optional.of(user));
-        when(seatHoldRepository.isHoldSeat(seat.id(), user.id())).thenReturn(true);
-        when(paymentDomainService.processPayment(reservation, payment, seat, userId, user.amount(), queueToken)).thenReturn(domainResult);
-        when(reservationRepository.save(successReservation)).thenReturn(successReservation);
-        when(paymentRepository.save(successPayment)).thenReturn(successPayment);
-        when(seatRepository.save(successSeat)).thenReturn(successSeat);
-        when(userRepository.save(successUser)).thenReturn(successUser);
+        PaymentResult result = paymentInteractor.payment(paymentCommand);
 
-        paymentInteractor.payment(paymentCommand);
-
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, times(1)).findById(paymentCommand.reservationId());
-        verify(paymentRepository, times(1)).findByReservationId(reservation.id());
-        verify(seatRepository, times(1)).findById(reservation.seatId());
-        verify(userRepository, times(1)).findById(queueToken.userId());
-        verify(seatHoldRepository, times(1)).isHoldSeat(seat.id(), user.id());
-        verify(paymentDomainService, times(1)).processPayment(reservation, payment, seat, userId, user.amount(), queueToken);
-        verify(userRepository, times(1)).save(successUser);
-        verify(paymentRepository, times(1)).save(successPayment);
-        verify(reservationRepository, times(1)).save(successReservation);
-        verify(seatRepository, times(1)).save(successSeat);
-        verify(seatHoldRepository, times(1)).deleteHold(seat.id(), user.id()); // Redis에 저장된 좌석 예약 해제
-        verify(queueTokenRepository, times(1)).expiresQueueToken(queueToken.tokenId().toString());
+        verify(queueTokenManager, times(1)).getQueueToken(paymentCommand.queueTokenId());
+        verify(distributedLockManager, times(2)).executeWithLockHasReturn(anyString(), any()); // 유저 락, 예약 락
+        verify(paymentManager, times(1)).processPayment(paymentCommand, queueToken);
         verify(eventPublisher, times(1)).publish(any(PaymentSuccessEvent.class));
-        verify(paymentOutput, times(1)).ok(any(PaymentResult.class));
 
+        assertThat(result.payment().status()).isEqualTo(PaymentStatus.SUCCESS);
+        assertThat(result.reservation().status()).isEqualTo(ReservationStatus.SUCCESS);
+        assertThat(result.seat().status()).isEqualTo(SeatStatus.ASSIGNED);
+        assertThat(result.userId()).isEqualTo(userId);
     }
 
     @Test
@@ -154,170 +120,46 @@ class PaymentInteractorTest {
     void payment_Failure_InvalidQueueToken() throws Exception {
         QueueToken waitingToken = QueueToken.waitingTokenOf(queueTokenId, userId, concertId, 10, 300L);
 
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(waitingToken);
+        when(queueTokenManager.getQueueToken(paymentCommand.queueTokenId())).thenReturn(waitingToken);
 
         CustomException customException = assertThrows(CustomException.class,
                 () -> paymentInteractor.payment(paymentCommand));
 
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, never()).findById(any());
-        verify(paymentRepository, never()).findByReservationId(any());
-        verify(seatRepository, never()).findById(any());
-        verify(userRepository, never()).findById(any());
-        verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
-        verify(userRepository, never()).save(any());
-        verify(paymentRepository, never()).save(any());
-        verify(reservationRepository, never()).save(any());
-        verify(seatRepository, never()).save(any());
-        verify(seatHoldRepository, never()).deleteHold(any(), any());
-        verify(queueTokenRepository, never()).expiresQueueToken(any());
+        verify(queueTokenManager, times(1)).getQueueToken(paymentCommand.queueTokenId());
+        verify(distributedLockManager, never()).executeWithLockHasReturn(anyString(), any());
+        verify(paymentManager, never()).processPayment(any(), any());
         verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentOutput, never()).ok(any());
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.INVALID_QUEUE_TOKEN);
     }
 
     @Test
-    @DisplayName("결제_실패_예약정보찾지못함")
-    void payment_Failure_ReservationNotFound() throws Exception {
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
-        when(reservationRepository.findById(paymentCommand.reservationId())).thenReturn(Optional.empty());
+    @DisplayName("결제_실패_토큰없음")
+    void payment_Failure_QueueTokenNotFound() throws Exception {
+        when(queueTokenManager.getQueueToken(paymentCommand.queueTokenId())).thenReturn(null);
 
         CustomException customException = assertThrows(CustomException.class,
                 () -> paymentInteractor.payment(paymentCommand));
 
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, times(1)).findById(paymentCommand.reservationId());
-        verify(paymentRepository, never()).findByReservationId(any());
-        verify(seatRepository, never()).findById(any());
-        verify(userRepository, never()).findById(any());
-        verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
+        verify(paymentManager, never()).processPayment(any(), any());
+        verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
 
-        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.RESERVATION_NOT_FOUND);
+        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.INVALID_QUEUE_TOKEN);
     }
 
     @Test
-    @DisplayName("결제_실패_결제정보찾지못함")
-    void payment_Failure_PaymentNotFound() throws Exception {
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
-        when(reservationRepository.findById(paymentCommand.reservationId())).thenReturn(Optional.of(reservation));
-        when(paymentRepository.findByReservationId(reservation.id())).thenReturn(Optional.empty());
+    @DisplayName("결제_실패_결제트랜잭션예외시_성공이벤트발행안함")
+    void payment_Failure_ManagerThrows() throws Exception {
+        stubLockExecutesTransaction();
+        when(queueTokenManager.getQueueToken(paymentCommand.queueTokenId())).thenReturn(queueToken);
+        when(paymentManager.processPayment(paymentCommand, queueToken))
+                .thenThrow(new CustomException(ErrorCode.INSUFFICIENT_BALANCE));
 
         CustomException customException = assertThrows(CustomException.class,
                 () -> paymentInteractor.payment(paymentCommand));
 
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, times(1)).findById(paymentCommand.reservationId());
-        verify(paymentRepository, times(1)).findByReservationId(reservation.id());
-        verify(seatRepository, never()).findById(any());
-        verify(userRepository, never()).findById(any());
-        verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
-        verify(userRepository, never()).save(any());
-        verify(paymentRepository, never()).save(any());
-        verify(reservationRepository, never()).save(any());
-        verify(seatRepository, never()).save(any());
-        verify(seatHoldRepository, never()).deleteHold(any(), any());
-        verify(queueTokenRepository, never()).expiresQueueToken(any());
         verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentOutput, never()).ok(any());
 
-        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.PAYMENT_NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("결제_실패_좌석정보찾지못함")
-    void payment_Failure_SeatNotFound() throws Exception {
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
-        when(reservationRepository.findById(paymentCommand.reservationId())).thenReturn(Optional.of(reservation));
-        when(paymentRepository.findByReservationId(reservation.id())).thenReturn(Optional.of(payment));
-        when(seatRepository.findById(reservation.seatId())).thenReturn(Optional.empty());
-
-        CustomException customException = assertThrows(CustomException.class,
-                () -> paymentInteractor.payment(paymentCommand));
-
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, times(1)).findById(paymentCommand.reservationId());
-        verify(paymentRepository, times(1)).findByReservationId(reservation.id());
-        verify(seatRepository, times(1)).findById(reservation.seatId());
-        verify(userRepository, never()).findById(any());
-        verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
-        verify(userRepository, never()).save(any());
-        verify(paymentRepository, never()).save(any());
-        verify(reservationRepository, never()).save(any());
-        verify(seatRepository, never()).save(any());
-        verify(seatHoldRepository, never()).deleteHold(any(), any());
-        verify(queueTokenRepository, never()).expiresQueueToken(any());
-        verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentOutput, never()).ok(any());
-
-        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.SEAT_NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("결제_실패_유저정보찾지못함")
-    void payment_Failure_UserNotFound() throws Exception {
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
-        when(reservationRepository.findById(paymentCommand.reservationId())).thenReturn(Optional.of(reservation));
-        when(paymentRepository.findByReservationId(reservation.id())).thenReturn(Optional.of(payment));
-        when(seatRepository.findById(reservation.seatId())).thenReturn(Optional.of(seat));
-        when(userRepository.findById(queueToken.userId())).thenReturn(Optional.empty());
-
-        CustomException customException = assertThrows(CustomException.class,
-                () -> paymentInteractor.payment(paymentCommand));
-
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, times(1)).findById(paymentCommand.reservationId());
-        verify(paymentRepository, times(1)).findByReservationId(reservation.id());
-        verify(seatRepository, times(1)).findById(reservation.seatId());
-        verify(userRepository, times(1)).findById(queueToken.userId());
-        verify(seatHoldRepository, never()).isHoldSeat(any(), any());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
-        verify(userRepository, never()).save(any());
-        verify(paymentRepository, never()).save(any());
-        verify(reservationRepository, never()).save(any());
-        verify(seatRepository, never()).save(any());
-        verify(seatHoldRepository, never()).deleteHold(any(), any());
-        verify(queueTokenRepository, never()).expiresQueueToken(any());
-        verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentOutput, never()).ok(any());
-
-        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.USER_NOT_FOUND);
-    }
-
-    @Test
-    @DisplayName("결제_실패_임시배정끝남")
-    void payment_Failure_ExpiredSeatHold() throws Exception {
-        when(queueTokenRepository.findQueueTokenByTokenId(paymentCommand.queueTokenId())).thenReturn(queueToken);
-        when(reservationRepository.findById(paymentCommand.reservationId())).thenReturn(Optional.of(reservation));
-        when(paymentRepository.findByReservationId(reservation.id())).thenReturn(Optional.of(payment));
-        when(seatRepository.findById(reservation.seatId())).thenReturn(Optional.of(seat));
-        when(userRepository.findById(queueToken.userId())).thenReturn(Optional.of(user));
-        when(seatHoldRepository.isHoldSeat(seat.id(), user.id())).thenReturn(false);
-
-        CustomException customException = assertThrows(CustomException.class,
-                () -> paymentInteractor.payment(paymentCommand));
-
-        verify(queueTokenRepository, times(1)).findQueueTokenByTokenId(paymentCommand.queueTokenId());
-        verify(reservationRepository, times(1)).findById(paymentCommand.reservationId());
-        verify(paymentRepository, times(1)).findByReservationId(reservation.id());
-        verify(seatRepository, times(1)).findById(reservation.seatId());
-        verify(userRepository, times(1)).findById(queueToken.userId());
-        verify(seatHoldRepository, times(1)).isHoldSeat(seat.id(), user.id());
-        verify(paymentDomainService, never()).processPayment(any(), any(), any(), any(), any(), any());
-        verify(userRepository, never()).save(any());
-        verify(paymentRepository, never()).save(any());
-        verify(reservationRepository, never()).save(any());
-        verify(seatRepository, never()).save(any());
-        verify(seatHoldRepository, never()).deleteHold(any(), any());
-        verify(queueTokenRepository, never()).expiresQueueToken(any());
-        verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
-        verify(paymentOutput, never()).ok(any());
-
-        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.SEAT_NOT_HOLD);
+        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_BALANCE);
     }
 }

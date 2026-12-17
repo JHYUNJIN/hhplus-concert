@@ -53,6 +53,7 @@ class ReservationDomainServiceTest {
                 .concertId(concertId)
                 .date(now.plusDays(7))
                 .deadline(now.plusDays(5))
+                .availableSeatCount(50L)
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
@@ -151,6 +152,7 @@ class ReservationDomainServiceTest {
                 .concertId(concertId)
                 .date(LocalDateTime.now().plusDays(7))
                 .deadline(LocalDateTime.now().plusSeconds(1)) // 마감시간이 1초 남은 상태
+                .availableSeatCount(50L)
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
                 .build();

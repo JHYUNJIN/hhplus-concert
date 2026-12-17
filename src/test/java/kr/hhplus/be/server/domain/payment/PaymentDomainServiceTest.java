@@ -58,7 +58,7 @@ class PaymentDomainServiceTest {
 
         user = new User(userId, BigDecimal.valueOf(100000), now, now);
         reservation = new Reservation(reservationId, userId, seatId, ReservationStatus.PENDING, now, now, now.plusMinutes(5));
-        payment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000), PaymentStatus.PENDING, null,
+        payment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(10000), PaymentStatus.PROCESSING, null,
                 now, now);
         seat = new Seat(seatId, concertDateId, 10, BigDecimal.valueOf(10000), SeatGrade.VIP, SeatStatus.RESERVED, now,
                 now);
@@ -81,6 +81,7 @@ class PaymentDomainServiceTest {
     @DisplayName("결제_처리_실패_이미결제됨")
     void processPayment_Failure_AlreadyPaid() {
         Payment paidPayment = mock(Payment.class);
+        when(paidPayment.status()).thenReturn(PaymentStatus.PROCESSING);
         when(paidPayment.checkAmount()).thenReturn(true);
         when(paidPayment.isPaid()).thenReturn(true);
 
@@ -104,7 +105,7 @@ class PaymentDomainServiceTest {
     @Test
     @DisplayName("결제_처리_실패_금액0원")
     void processPayment_Failure_ZeroAmount() {
-        Payment zeroPayment = new Payment(paymentId, userId, reservationId, BigDecimal.ZERO, PaymentStatus.PENDING,
+        Payment zeroPayment = new Payment(paymentId, userId, reservationId, BigDecimal.ZERO, PaymentStatus.PROCESSING,
                 null, LocalDateTime.now(), LocalDateTime.now());
 
         CustomException customException = assertThrows(CustomException.class,
@@ -117,7 +118,7 @@ class PaymentDomainServiceTest {
     @DisplayName("결제_처리_실패_음수금액")
     void processPayment_Failure_NegativeAmount() {
         Payment negativePayment = new Payment(paymentId, userId, reservationId, BigDecimal.valueOf(-1000),
-                PaymentStatus.PENDING, null, LocalDateTime.now(), LocalDateTime.now());
+                PaymentStatus.PROCESSING, null, LocalDateTime.now(), LocalDateTime.now());
 
         CustomException customException = assertThrows(CustomException.class,
                 () -> paymentDomainService.processPayment(reservation, negativePayment, seat, userId, user.amount(), queueToken));
