@@ -179,66 +179,64 @@ services:
       - concert-network
 
   # 기존 server 애플리케이션
-  server:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: hhplus-concert-server
-    ports:
-      - "8082:8082"
-    environment:
-      SPRING_APPLICATION_NAME: main-server
-    depends_on:
-      mysql:
-        condition: service_healthy # mysql이 healthy 상태가 될 때까지 기다림
-      redis:
-        condition: service_started
-      broker1:
-        condition: service_started
-      broker2:
-        condition: service_started
-      broker3:
-        condition: service_started
-      discovery-service:
-        condition: service_started
-      config-service:
-        condition: service_started
-    networks:
-      - concert-network
+  # server:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #   container_name: hhplus-concert-server
+  #   ports:
+  #     - "8082:8082"
+  #   environment:
+  #     SPRING_APPLICATION_NAME: main-server
+  #   depends_on:
+  #     mysql:
+  #       condition: service_healthy # mysql이 healthy 상태가 될 때까지 기다림
+  #     redis:
+  #       condition: service_started
+  #     broker1:
+  #       condition: service_started
+  #     broker2:
+  #       condition: service_started
+  #     broker3:
+  #       condition: service_started
+  #     discovery-service:
+  #       condition: service_started
+  #     config-service:
+  #       condition: service_started
+  #   networks:
+  #     - concert-network
 
   gateway-service:
     build:
       context: .
       dockerfile: gateway-service/Dockerfile
     container_name: gateway-service
-    ports:
-      - "8080:8080"
+    network_mode: "host"
     environment:
+      SPRING_PROFILES_ACTIVE: local
       SPRING_APPLICATION_NAME: gateway-service
     depends_on:
       - discovery-service
       - config-service
-    networks:
-      - concert-network
 
-  user-service: # 새로 추가된 user-service 애플리케이션
-    build:
-      context: .
-      dockerfile: user-service/Dockerfile
-    container_name: hhplus-user-service
-    ports:
-      - "8081:8081"
-    environment:
-      SPRING_APPLICATION_NAME: user-service
-    depends_on:
-      user-db:
-        condition: service_healthy
-      discovery-service:
-        condition: service_started
-      config-service:
-        condition: service_started
-    networks:
-      - concert-network
+#  user-service: # 새로 추가된 user-service 애플리케이션
+#    build:
+#      context: .
+#      dockerfile: user-service/Dockerfile
+#    container_name: hhplus-user-service
+#    ports:
+#      - "8081:8081"
+#    environment:
+#      SPRING_APPLICATION_NAME: user-service
+#    depends_on:
+#      user-db:
+#        condition: service_healthy
+#      discovery-service:
+#        condition: service_started
+#      config-service:
+#        condition: service_started
+#    networks:
+#      - concert-network
 
 networks:
   concert-network:
