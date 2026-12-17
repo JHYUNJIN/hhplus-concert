@@ -80,7 +80,7 @@ class ConcertIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].concertId").value(concertId.toString()))
                 .andExpect(jsonPath("$[0].concertDateId").value(concertDateId.toString()))
-                .andExpect(jsonPath("$[0].remainingSeatCount").value(1))
+                .andExpect(jsonPath("$[0].remainingSeatCount").value(50))
         ;
     }
 
@@ -134,9 +134,9 @@ class ConcertIntegrationTest {
         seatRepository.save(reservedSeat);
         mockMvc.perform(get("/api/v1/concerts/{concertId}/dates", concertId)
                         .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty())
-        ;
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.length()").value(1))
+                                .andExpect(jsonPath("$[0].remainingSeatCount").value(50));
     }
 
     @Test

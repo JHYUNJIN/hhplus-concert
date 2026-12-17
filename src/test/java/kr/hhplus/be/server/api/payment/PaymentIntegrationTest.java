@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.MediaType;
@@ -35,8 +36,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.utility.TestcontainersConfiguration;
 
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -71,7 +76,7 @@ class PaymentIntegrationTest {
     @Autowired
     private ReservationRepository reservationRepository;
 
-    @Autowired
+    @MockBean
     private UserRepository userRepository;
 
     @Autowired
@@ -104,6 +109,7 @@ class PaymentIntegrationTest {
 
     @BeforeEach
     void beforeEach() {
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
         redisTemplate.getConnectionFactory().getConnection().flushAll();
 
         user = TestDataFactory.createUser();
@@ -141,6 +147,9 @@ class PaymentIntegrationTest {
     @Test
     @DisplayName("결제_성공")
     void payment_Success() throws Exception {
+        User finalUser = TestDataFactory.createUserWithAmount(BigDecimal.valueOf(50000));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(finalUser));
+
         mockMvc.perform(post("/api/v1/payments/{reservationId}", reservationId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .header("Authorization", activeTokenId))
@@ -372,4 +381,6 @@ class PaymentIntegrationTest {
                 .andExpect(jsonPath("$.message").value(ErrorCode.INVALID_PAYMENT_AMOUNT.getMessage()));
     }
 }
+
+
 

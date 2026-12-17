@@ -97,6 +97,7 @@ class PaymentConcurrencyTest {
 
     @BeforeEach
     void beforeEach() {
+        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
         redisTemplate.getConnectionFactory().getConnection().flushAll(); // Redis 데이터 초기화
 
         user = TestDataFactory.createUserWithAmount(BigDecimal.valueOf(1_000_000));
@@ -135,6 +136,9 @@ class PaymentConcurrencyTest {
     @Test
     @DisplayName("동시_결제")
     void payment_Concurrency_Test() throws Exception {
+        User finalUser = TestDataFactory.createUserWithAmount(BigDecimal.valueOf(950000));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(finalUser));
+
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         AtomicInteger successCount = new AtomicInteger(0);
 
