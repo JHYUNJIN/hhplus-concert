@@ -7,20 +7,22 @@ import kr.hhplus.be.server.concert.domain.Concert;
 import kr.hhplus.be.server.concert.port.out.ConcertRepository;
 import kr.hhplus.be.server.concert.domain.ConcertDate;
 import kr.hhplus.be.server.concert.port.out.ConcertDateRepository;
-import kr.hhplus.be.user.domain.User;
-import kr.hhplus.be.user.port.out.UserRepository;
+import kr.hhplus.be.server.external.UserApiClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.utility.TestcontainersConfiguration;
+
+import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,6 +32,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -49,8 +53,6 @@ public class QueueConcurrencyTest {
     @Autowired
     private RedisTemplate<String, Object> redisTemplate;
 
-    @Autowired
-    private UserRepository userRepository;
 
     @Autowired
     private ConcertDateRepository concertDateRepository;
@@ -58,18 +60,21 @@ public class QueueConcurrencyTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @MockBean
+    private UserApiClient userApiClient; // user-service 호출은 목으로 대체
+
     private static final int THREAD_SIZE = 5;
 
     private UUID concertId;
     private UUID userId;
     private UUID concertDateId;
 
-    private User user;
     private Concert concert;
     private ConcertDate concertDate;
 
     @BeforeEach
     void beforeEach() {
+        when(userApiClient.checkUserExists(any())).thenReturn(Mono.just(true));
         redisTemplate.getConnectionFactory().getConnection().flushAll(); // Redis 데이터 초기화
 
         concert = TestDataFactory.createConcert();
@@ -80,9 +85,7 @@ public class QueueConcurrencyTest {
         ConcertDate savedConcertDate = concertDateRepository.save(concertDate);
         concertDateId = savedConcertDate.id();
 
-        user = TestDataFactory.createUser();
-        User savedUser = userRepository.save(user);
-        userId = savedUser.id();
+        userId = UUID.randomUUID();
     }
 
     @Test
@@ -120,9 +123,7 @@ public class QueueConcurrencyTest {
         List<CompletableFuture<Void>> futures = new ArrayList<>(); // 동시 실행을 위한 CompletableFuture 리스트
 
         for (int i = 0; i < THREAD_SIZE; i++) {
-            User user = TestDataFactory.createUser();
-            User savedUser = userRepository.save(user);
-            UUID userId = savedUser.id();
+            UUID userId = UUID.randomUUID();
 
             futures.add(CompletableFuture.runAsync(() -> {
                 try {

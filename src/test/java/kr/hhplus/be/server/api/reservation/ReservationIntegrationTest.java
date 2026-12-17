@@ -16,8 +16,6 @@ import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.reservation.port.out.SeatHoldRepository;
 import kr.hhplus.be.server.concert.port.out.SeatRepository;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.user.domain.User;
-import kr.hhplus.be.user.port.out.UserRepository;
 import kr.hhplus.be.server.queue.adapter.out.persistence.RedisAtomicQueueTokenRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,8 +60,6 @@ class ReservationIntegrationTest {
     @Autowired
     private SeatHoldRepository seatHoldRepository;
 
-    @Autowired
-    private UserRepository userRepository;
 
     @Autowired
     private ConcertRepository concertRepository;
@@ -106,9 +102,7 @@ class ReservationIntegrationTest {
         Seat savedSeat = seatRepository.save(seat);
         seatId = savedSeat.id(); // 이 seatId가 MockMvc 요청 및 응답 검증에 사용될 실제 좌석 ID
 
-        User user = TestDataFactory.createUser();
-        User savedUser = userRepository.save(user);
-        userId = savedUser.id();
+        userId = UUID.randomUUID();
 
         // 큐 토큰 발급
         QueueToken queueToken = TestDataFactory.createQueueToken(userId, concertId);
@@ -143,9 +137,8 @@ class ReservationIntegrationTest {
         Seat seat = seatRepository.findById(seatId).orElseThrow(); // orElseThrow() 추가
         assertThat(seat.status()).isEqualTo(SeatStatus.RESERVED);
 
-        // Redis에서 좌석 홀드 상태 확인
-        boolean isHoldSeat = seatHoldRepository.isHoldSeat(seatId, userId);
-        assertThat(isHoldSeat).isTrue();
+        // Redis 좌석 홀드는 reservation.created 이벤트 컨슈머(ReservationCreatedSeatLockConsumer)가 비동기로 등록하므로
+        // 이 테스트에서는 검증하지 않음
 
         TestTransaction.end();
     }
@@ -268,13 +261,10 @@ class ReservationIntegrationTest {
     @Test
     @DisplayName("좌석_예약_실패_예약마감시간초과")
     void reserveSeat_Failure_OverDeadline() throws Exception {
-        ConcertDate expiredConcertDate = ConcertDate.builder()
-                .id(concertDateId)
-                .concertId(concertId)
-                .date(LocalDateTime.now().plusDays(1))
+        // 저장된 콘서트 날짜(버전 포함)의 마감시간만 과거로 변경
+        ConcertDate expiredConcertDate = concertDateRepository.findById(concertDateId).orElseThrow()
+                .toBuilder()
                 .deadline(LocalDateTime.now().minusHours(1))
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
                 .build();
         concertDateRepository.save(expiredConcertDate);
 

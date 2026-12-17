@@ -17,8 +17,7 @@ import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.reservation.port.out.SeatHoldRepository;
 import kr.hhplus.be.server.concert.port.out.SeatRepository;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.user.domain.User;
-import kr.hhplus.be.user.port.out.UserRepository;
+import kr.hhplus.be.server.external.UserApiClient;
 import kr.hhplus.be.server.queue.adapter.out.persistence.RedisAtomicQueueTokenRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import reactor.core.publisher.Mono;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.MediaType;
@@ -36,7 +36,6 @@ import org.testcontainers.utility.TestcontainersConfiguration;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +43,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -77,7 +79,7 @@ class PaymentConcurrencyTest {
     private PaymentRepository paymentRepository;
 
     @MockBean
-    private UserRepository userRepository;
+    private UserApiClient userApiClient; // user-service 호출은 목으로 대체
 
     @Autowired
     private ConcertRepository concertRepository;
@@ -97,16 +99,13 @@ class PaymentConcurrencyTest {
     private UUID reservationId;
     private UUID activeTokenId;
 
-    private User user;
-
     @BeforeEach
     void beforeEach() {
-        when(userRepository.save(any(User.class))).thenAnswer(i -> i.getArgument(0));
         redisTemplate.getConnectionFactory().getConnection().flushAll(); // Redis 데이터 초기화
 
-        user = TestDataFactory.createUserWithAmount(BigDecimal.valueOf(1_000_000));
-        User savedUser = userRepository.save(user);
-        userId = savedUser.id();
+        userId = UUID.randomUUID();
+        when(userApiClient.getUserBalance(any())).thenReturn(Mono.just(BigDecimal.valueOf(1_000_000)));
+        when(userApiClient.useUserBalance(any(), any())).thenReturn(Mono.just(BigDecimal.valueOf(950_000)));
 
         Concert concert = TestDataFactory.createConcert();
         Concert savedConcert = concertRepository.save(concert);
@@ -128,8 +127,8 @@ class PaymentConcurrencyTest {
         paymentRepository.save(payment);
 
         // 큐 토큰 발급 및 activeTokenId에 할당
-        QueueToken queueToken = TestDataFactory.createQueueToken(savedUser.id(), concertId);
-        String issuedTokenIdString = redisAtomicQueueTokenRepository.issueTokenAtomic(savedUser.id(), concertId, queueToken);
+        QueueToken queueToken = TestDataFactory.createQueueToken(userId, concertId);
+        String issuedTokenIdString = redisAtomicQueueTokenRepository.issueTokenAtomic(userId, concertId, queueToken);
         activeTokenId = UUID.fromString(issuedTokenIdString);
 
         // 좌석 홀드 상태로 설정 (테스트 시나리오에 따라 이 라인을 제거하거나 수정 필요)
@@ -140,9 +139,6 @@ class PaymentConcurrencyTest {
     @Test
     @DisplayName("동시_결제")
     void payment_Concurrency_Test() throws Exception {
-        User finalUser = TestDataFactory.createUserWithAmount(BigDecimal.valueOf(950000));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(finalUser));
-
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         AtomicInteger successCount = new AtomicInteger(0);
 
@@ -177,10 +173,8 @@ class PaymentConcurrencyTest {
         Seat updatedSeat = seatRepository.findById(seatId).get();
         assertThat(updatedSeat.status()).isEqualTo(SeatStatus.ASSIGNED); // 결제 후 좌석 배정 확인
 
-        User updatedUser = userRepository.findById(userId).get();
-        // 사용자 잔액은 초기 금액에서 좌석 가격을 뺀 값이어야 함.
-        // BigDecimal 비교 시 equals 대신 compareTo를 사용하는 것이 안전함
-        assertThat(updatedUser.amount().compareTo(user.amount().subtract(updatedSeat.price()))).isEqualTo(0); // 잔액 확인
+        // 동시에 요청해도 유저 서비스에 잔액 차감은 1번만 요청되어야 함
+        verify(userApiClient, times(1)).useUserBalance(eq(userId), any());
 
         assertThat(successCount.get()).isEqualTo(1);
     }
