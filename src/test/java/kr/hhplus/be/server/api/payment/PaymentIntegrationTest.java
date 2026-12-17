@@ -19,8 +19,8 @@ import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.reservation.port.out.SeatHoldRepository;
 import kr.hhplus.be.server.concert.port.out.SeatRepository;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.server.user.domain.User;
-import kr.hhplus.be.server.user.port.out.UserRepository;
+import kr.hhplus.be.server.common.exception.CustomException;
+import kr.hhplus.be.server.external.UserApiClient;
 import kr.hhplus.be.server.queue.adapter.out.persistence.RedisAtomicQueueTokenRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import reactor.core.publisher.Mono;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.MediaType;
@@ -40,6 +42,14 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -71,8 +81,8 @@ class PaymentIntegrationTest {
     @Autowired
     private ReservationRepository reservationRepository;
 
-    @Autowired
-    private UserRepository userRepository;
+    @MockBean
+    private UserApiClient userApiClient; // user-service 호출은 목으로 대체
 
     @Autowired
     private SeatRepository seatRepository;
@@ -94,7 +104,6 @@ class PaymentIntegrationTest {
     private UUID paymentId;
     private UUID activeTokenId;
 
-    private User user;
     private Concert concert;
     private ConcertDate concertDate;
     private Seat seat;
@@ -106,9 +115,9 @@ class PaymentIntegrationTest {
     void beforeEach() {
         redisTemplate.getConnectionFactory().getConnection().flushAll();
 
-        user = TestDataFactory.createUser();
-        User savedUser = userRepository.save(user);
-        userId = savedUser.id();
+        userId = UUID.randomUUID();
+        when(userApiClient.getUserBalance(any())).thenReturn(Mono.just(TestDataFactory.INIT_USER_POINT));
+        when(userApiClient.useUserBalance(any(), any())).thenReturn(Mono.just(TestDataFactory.INIT_USER_POINT));
 
         concert = TestDataFactory.createConcert();
         Concert savedConcert = concertRepository.save(concert);
@@ -161,20 +170,20 @@ class PaymentIntegrationTest {
         Seat updatedSeat = seatRepository.findById(seatId).get();
         assertThat(updatedSeat.status()).isEqualTo(SeatStatus.ASSIGNED);
 
-        User updatedUser = userRepository.findById(userId).get();
-        assertThat(updatedUser.amount()).isEqualTo(BigDecimal.valueOf(50000)); // 100000 - 50000
+        // 유저 서비스에 좌석 가격만큼 잔액 차감을 1번 요청했는지 확인
+        verify(userApiClient, times(1)).useUserBalance(eq(userId), argThat(amount -> amount.compareTo(TestDataFactory.INIT_SEAT_PRICE) == 0));
 
 //        assertThat(seatHoldRepository.hasHoldByUser(seatId, userId)).isFalse();
 
-        QueueToken expiredToken = queueTokenRepository.findQueueTokenByTokenId(activeTokenId.toString());
-        assertThat(expiredToken).isNull();
+        // 대기열 토큰 만료와 좌석 홀드 해제는 payment.success 이벤트 컨슈머(PostPaymentRedisCleanupConsumer)가 비동기로 처리하므로
+        // 이 테스트에서는 검증하지 않음
     }
 
     @Test
     @DisplayName("결제_실패_대기열토큰활성상태아님")
     void payment_Failure_InvalidQueueToken() throws Exception {
         UUID waitingTokenId = UUID.randomUUID();
-        QueueToken waitingToken = QueueToken.waitingTokenOf(waitingTokenId, userId, concertId, 1);
+        QueueToken waitingToken = QueueToken.waitingTokenOf(waitingTokenId, userId, concertId, 1, 300L);
         queueTokenRepository.save(waitingToken);
 
         mockMvc.perform(post("/api/v1/payments/{reservationId}", reservationId)
@@ -231,21 +240,21 @@ class PaymentIntegrationTest {
     @Test
     @DisplayName("결제_실패_사용자잔액부족")
     void payment_Failure_InsufficientBalance() throws Exception {
-        User poorUser = TestDataFactory.createPoorUser();
-        User savedPoorUser = userRepository.save(poorUser);
+        UUID poorUserId = UUID.randomUUID();
+        when(userApiClient.getUserBalance(poorUserId)).thenReturn(Mono.just(TestDataFactory.INIT_POOR_USER_POINT));
 
-        Reservation poorUserReservation = TestDataFactory.createReservation(savedPoorUser.id(), seatId);
+        Reservation poorUserReservation = TestDataFactory.createReservation(poorUserId, seatId);
         Reservation savedPoorUserReservation = reservationRepository.save(poorUserReservation);
 
-        Payment poorUserPayment = TestDataFactory.createPayment(savedPoorUser.id(), savedPoorUserReservation.id());
+        Payment poorUserPayment = TestDataFactory.createPayment(poorUserId, savedPoorUserReservation.id());
         paymentRepository.save(poorUserPayment);
 
         // 큐 토큰 발급
-        QueueToken poorUserToken = TestDataFactory.createQueueToken(savedPoorUser.id(), concertId);
-        String issuedTokenIdString = redisAtomicQueueTokenRepository.issueTokenAtomic(savedPoorUser.id(), concertId, poorUserToken);
+        QueueToken poorUserToken = TestDataFactory.createQueueToken(poorUserId, concertId);
+        String issuedTokenIdString = redisAtomicQueueTokenRepository.issueTokenAtomic(poorUserId, concertId, poorUserToken);
         activeTokenId = UUID.fromString(issuedTokenIdString);
 
-        seatHoldRepository.hold(seatId, savedPoorUser.id());
+        seatHoldRepository.hold(seatId, poorUserId);
 
         mockMvc.perform(post("/api/v1/payments/{reservationId}", savedPoorUserReservation.id())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -288,6 +297,7 @@ class PaymentIntegrationTest {
     void payment_Failure_UserNotFound() throws Exception {
         // 큐 토큰 발급
         UUID otherUserId = UUID.randomUUID();
+        when(userApiClient.getUserBalance(otherUserId)).thenReturn(Mono.error(new CustomException(ErrorCode.USER_NOT_FOUND)));
         QueueToken otherUserToken = TestDataFactory.createQueueToken(otherUserId, concertId);
         String issuedTokenIdString = redisAtomicQueueTokenRepository.issueTokenAtomic(otherUserId, concertId, otherUserToken);
         UUID otherTokenId = UUID.fromString(issuedTokenIdString);
@@ -372,4 +382,6 @@ class PaymentIntegrationTest {
                 .andExpect(jsonPath("$.message").value(ErrorCode.INVALID_PAYMENT_AMOUNT.getMessage()));
     }
 }
+
+
 

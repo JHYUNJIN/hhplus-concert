@@ -1,0 +1,7 @@
+# 테스트에서는 config 서버와 Eureka에 접속하지 않음 (main의 bootstrap.yml을 대체함)
+spring:
+  application:
+    name: hhplus
+  cloud:
+    config:
+      enabled: false

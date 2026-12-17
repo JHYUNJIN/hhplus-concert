@@ -15,7 +15,6 @@ import kr.hhplus.be.server.reservation.domain.enums.ReservationStatus;
 import kr.hhplus.be.server.concert.domain.Seat;
 import kr.hhplus.be.server.concert.domain.enums.SeatGrade;
 import kr.hhplus.be.server.concert.domain.enums.SeatStatus;
-import kr.hhplus.be.server.user.domain.User;
 
 // 테스트에서 사용할 도메인 객체를 생성하는 팩토리 클래스
 // 반복되는 테스트 데이터 생성을 간소화하고 일관성을 제공함
@@ -53,29 +52,12 @@ public class TestDataFactory {
                 .build();
     }
 
-    public static User createUser() {
-        return User.builder()
-                .amount(INIT_USER_POINT)
-                .build();
-    }
-
-    public static User createPoorUser() {
-        return User.builder()
-                .amount(INIT_POOR_USER_POINT) // 좌석 가격(50000)보다 적은 금액
-                .build();
-    }
-
-    public static User createUserWithAmount(BigDecimal amount) {
-        return User.builder()
-                .amount(amount)
-                .build();
-    }
-
     public static Reservation createReservation(UUID userId, UUID seatId) {
         return Reservation.builder()
                 .userId(userId)
                 .seatId(seatId)
                 .status(ReservationStatus.PENDING)
+                .expiresAt(LocalDateTime.now().plusMinutes(5)) // 예약 유효 시간 5분
                 .build();
     }
 

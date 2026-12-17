@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: gateway-service
+---
+spring:
+  config:
+    activate:
+      on-profile: default
+    import: configserver:http://config-service:8888
+eureka:
+  client:
+    service-url:
+      defaultZone: http://discovery-service:8761/eureka/
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+    import: configserver:http://localhost:8888
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/

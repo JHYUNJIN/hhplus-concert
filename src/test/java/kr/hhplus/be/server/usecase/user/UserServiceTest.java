@@ -1,10 +1,10 @@
 package kr.hhplus.be.server.usecase.user;
 
-import kr.hhplus.be.server.common.exception.CustomException;
-import kr.hhplus.be.server.common.exception.ErrorCode;
-import kr.hhplus.be.server.user.domain.User;
-import kr.hhplus.be.server.user.port.out.UserRepository;
-import kr.hhplus.be.server.user.usecase.UserService;
+import kr.hhplus.be.user.common.exception.CustomException;
+import kr.hhplus.be.user.common.exception.ErrorCode;
+import kr.hhplus.be.user.usecase.UserService;
+import kr.hhplus.be.user.domain.User;
+import kr.hhplus.be.user.port.out.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,7 +47,7 @@ public class UserServiceTest {
     @BeforeEach // 테스트 실행 전 항상 유저 정보 초기화
     void beforeEach() {
         userId = UUID.randomUUID();
-        initAmount = BigDecimal.valueOf(20000);
+        initAmount = BigDecimal.valueOf(100000);
         user = User.builder()
                 .id(userId)
                 .amount(initAmount)
@@ -85,17 +85,19 @@ public class UserServiceTest {
     @DisplayName("유저_포인트_충전_성공")
     void chargePoint_Success() throws CustomException {
         BigDecimal chargePoint = BigDecimal.valueOf(5000);
-        User chargedUser = user.charge(chargePoint); // 유저의 포인트를 충전한 새로운 User 객체 생성
+        User chargedUser = user.charge(chargePoint); // 충전된 유저 객체 생성
 
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(userRepository.save(any(User.class))).thenReturn(chargedUser); // save 메서드가 호출되면 충전된 유저 객체를 반환하도록 설정
+        when(userRepository.chargePoint(userId, chargePoint)).thenReturn(1); // 충전 성공 시 1 반환
+        when(userRepository.findById(userId)).thenReturn(Optional.of(chargedUser)); // 충전된 유저 반환
 
-        User user = userService.chargePoint(userId, chargePoint);
+        User resultUser = userService.chargePoint(userId, chargePoint); // 실제 충전 메서드 호출
 
-        verify(userRepository, times(1)).findById(userId); // 유저 조회 메서드가 1번 호출되었는지 확인
+        verify(userRepository, times(1)).chargePoint(userId, chargePoint); // chargePoint 호출 검증
+        verify(userRepository, times(1)).findById(userId); // findById 호출 검증
+        verify(userRepository, never()).save(any(User.class)); // save는 호출되지 않아야 함
 
-        assertThat(user).isNotNull(); // 유저 정보가 null이 아님을 확인
-        assertThat(user.amount()).isEqualTo(initAmount.add(chargePoint)); // 유저의 포인트가 충전된 금액만큼 증가했는지 확인
+        assertThat(resultUser).isNotNull(); // 결과 유저가 null이 아님을 검증
+        assertThat(resultUser.amount()).isEqualTo(initAmount.add(chargePoint)); // 충전된 금액 검증
     }
 
     @Test
@@ -103,14 +105,15 @@ public class UserServiceTest {
     void chargePoint_Failure_UserNotFound() throws CustomException {
         BigDecimal chargePoint = BigDecimal.valueOf(5000);
 
-        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+        when(userRepository.chargePoint(userId, chargePoint)).thenReturn(0);
 
         CustomException customException = assertThrows(CustomException.class,
                 () -> userService.chargePoint(userId, chargePoint));
 
-        verify(userRepository, times(1)).findById(userId);
+        verify(userRepository, times(1)).chargePoint(userId, chargePoint);
+        verify(userRepository, never()).findById(userId); // 유저를 찾지 못했으므로 findById는 호출되지 않아야 함
 
-        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.USER_NOT_FOUND);
+        assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.CHARGE_FAILED);
     }
 
     @Test
