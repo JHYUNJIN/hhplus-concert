@@ -27,6 +27,7 @@ dependencyManagement {
 }
 
 dependencies {
+    implementation(project(":user-service"))
     implementation("org.springframework.cloud:spring-cloud-starter-loadbalancer")
     implementation("org.springframework.cloud:spring-cloud-starter-config")
     implementation("org.springframework.cloud:spring-cloud-starter-bootstrap")
