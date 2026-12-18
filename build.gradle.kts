@@ -15,6 +15,7 @@ java {
 allprojects {
 	repositories {
 		mavenCentral()
+		maven { url = uri("https://packages.confluent.io/maven/") } // kafka-avro-serializer
 	}
 }
 
@@ -57,6 +58,9 @@ dependencies {
     // Kafka
     implementation("org.springframework.kafka:spring-kafka")
     testImplementation("org.springframework.kafka:spring-kafka-test")
+    // 분석 이벤트(Avro). 스키마 레지스트리 연동은 Confluent 직렬화기를 사용
+    implementation("io.confluent:kafka-avro-serializer:7.6.0")
+    implementation("org.apache.avro:avro:1.11.3")
     testImplementation("org.testcontainers:kafka")
 
     // QueryDSL

@@ -69,6 +69,13 @@ external-api:
   data-platform:
     base-url: http://localhost:8080 # 데이터 플랫폼 API 서버 주소
 
+analytics:
+  avro:
+    # 결제 성공 분석 이벤트(Avro)를 Kafka로 발행한다. 기본은 끔. 켜려면 Schema Registry가 떠 있어야 한다.
+    enabled: false
+    topic: analytics.payment.success
+    schema-registry-url: http://localhost:8085
+
 user-service: # user-service URL 추가
   url: http://localhost:8081
 
