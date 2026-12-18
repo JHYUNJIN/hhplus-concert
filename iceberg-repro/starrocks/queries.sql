@@ -21,3 +21,17 @@ FROM payment_success GROUP BY 1 ORDER BY 1;
 SET time_zone = 'Asia/Seoul';
 SELECT occurredAt AS kst FROM payment_success ORDER BY occurredAt LIMIT 3;
 SET time_zone = 'Etc/UTC';
+
+SET CATALOG default_catalog;
+
+-- 5) 핫 데이터(Routine Load, 최근 7일 파티션만 유지): 최근 10분 좌석 등급별 결제
+SELECT seatGrade, COUNT(*) AS payments, SUM(paymentAmount) AS total_amount
+FROM hot.payment_success
+WHERE occurredAt >= date_sub(UTC_TIMESTAMP(), INTERVAL 10 MINUTE)
+GROUP BY seatGrade ORDER BY total_amount DESC;
+
+-- 6) 핫과 콜드 비교: 같은 기간을 두 곳에서 세어 본다. 콜드는 Sink 커밋만큼 늦고, 메타데이터 캐시 때문에
+--    REFRESH EXTERNAL TABLE iceberg_cat.analytics.payment_success 전에는 새 커밋이 안 보일 수 있다.
+SELECT 'hot' AS src, COUNT(*) AS n FROM hot.payment_success WHERE occurredAt >= '2026-12-18 00:00:00'
+UNION ALL
+SELECT 'cold', COUNT(*) FROM iceberg_cat.analytics.payment_success WHERE occurredAt >= '2026-12-18 00:00:00';
