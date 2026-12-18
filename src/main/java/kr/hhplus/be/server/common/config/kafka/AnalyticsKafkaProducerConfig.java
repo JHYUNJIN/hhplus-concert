@@ -12,9 +12,13 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
 @Configuration
 @ConditionalOnProperty(name = "analytics.avro.enabled", havingValue = "true")
@@ -38,5 +42,24 @@ public class AnalyticsKafkaProducerConfig {
     public KafkaTemplate<String, GenericRecord> analyticsKafkaTemplate(
             ProducerFactory<String, GenericRecord> analyticsProducerFactory) {
         return new KafkaTemplate<>(analyticsProducerFactory);
+    }
+
+    /**
+     * 분석 이벤트 전송 전용 스레드 풀. 결제 요청 스레드와 분리하기 위한 것.
+     * 큐(1000건)가 가득 차면 새 작업은 버리고 경고만 남김. 분석 이벤트 때문에 결제 스레드를 막지 않기 위함.
+     */
+    @Bean(name = "analyticsExecutor")
+    public Executor analyticsExecutor() {
+        Logger log = LoggerFactory.getLogger(AnalyticsKafkaProducerConfig.class);
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("analytics-publisher-");
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(1000);
+        executor.setRejectedExecutionHandler((task, pool) ->
+                log.warn("분석 이벤트 큐가 가득 차 이벤트를 버립니다. queueSize={}", pool.getQueue().size()));
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(5);
+        return executor;
     }
 }
