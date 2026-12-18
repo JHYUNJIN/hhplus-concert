@@ -1,0 +1,99 @@
+# Iceberg 적재 정체 재현용 스택. 기존 docker-compose.yml은 건드리지 않고 같은 네트워크에 붙는다.
+# 실행: docker compose -p iceberg-repro -f iceberg-repro/docker-compose.iceberg.yml up -d
+# 내리기: docker compose -p iceberg-repro -f iceberg-repro/docker-compose.iceberg.yml down   (볼륨은 따로 묻고 지운다)
+
+services:
+  # MinIO 이미지(minio/minio, quay.io/minio/minio)를 받을 수 없어(2026-12-16 pull 거부) S3 호환 SeaweedFS로 바꿨다.
+  s3:
+    image: chrislusf/seaweedfs:3.80
+    container_name: iceberg-repro-s3
+    hostname: s3
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -ip=s3 -master.volumeSizeLimitMB=1024
+    ports:
+      - "9000:8333"
+    volumes:
+      - s3-data:/data
+      - ./s3/s3.json:/etc/seaweedfs/s3.json:ro
+    networks:
+      concert-network:
+        aliases: [s3]
+
+  s3-init:
+    image: chrislusf/seaweedfs:3.80
+    container_name: iceberg-repro-s3-init
+    depends_on:
+      - s3
+    entrypoint: >
+      /bin/sh -c "
+      for i in $$(seq 1 60); do echo 's3.bucket.create -name warehouse' | weed shell -master=s3:9333 2>&1 | tee /tmp/out; grep -q -i -E 'error|fail' /tmp/out || break; sleep 2; done;
+      echo 's3.bucket.list' | weed shell -master=s3:9333;
+      echo bucket-ready;
+      "
+    networks:
+      - concert-network
+
+  iceberg-rest:
+    image: tabulario/iceberg-rest:1.6.0
+    container_name: iceberg-repro-rest
+    hostname: iceberg-rest
+    depends_on:
+      s3-init:
+        condition: service_completed_successfully
+    environment:
+      AWS_ACCESS_KEY_ID: admin
+      AWS_SECRET_ACCESS_KEY: password
+      AWS_REGION: us-east-1
+      CATALOG_WAREHOUSE: s3://warehouse/
+      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
+      CATALOG_S3_ENDPOINT: http://s3:8333
+      CATALOG_S3_PATH__STYLE__ACCESS: "true"
+    ports:
+      - "8181:8181"
+    networks:
+      concert-network:
+        aliases: [iceberg-rest]
+
+  kafka-connect:
+    image: confluentinc/cp-kafka-connect:7.6.0   # 브로커(cp-kafka:7.6.0)와 같은 버전
+    container_name: iceberg-repro-connect
+    hostname: iceberg-repro-connect
+    depends_on:
+      - iceberg-rest
+    ports:
+      - "8083:8083"
+    environment:
+      CONNECT_BOOTSTRAP_SERVERS: broker1:29092,broker2:29093,broker3:29094
+      CONNECT_REST_PORT: 8083
+      CONNECT_REST_ADVERTISED_HOST_NAME: iceberg-repro-connect
+      CONNECT_GROUP_ID: iceberg-repro-connect
+      CONNECT_CONFIG_STORAGE_TOPIC: _iceberg-repro-connect-configs
+      CONNECT_OFFSET_STORAGE_TOPIC: _iceberg-repro-connect-offsets
+      CONNECT_STATUS_STORAGE_TOPIC: _iceberg-repro-connect-status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_KEY_CONVERTER: org.apache.kafka.connect.storage.StringConverter
+      CONNECT_VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      CONNECT_VALUE_CONVERTER_SCHEMAS_ENABLE: "false"
+      # 기본값(60초)을 명시한다. Confluent 예제의 10000은 넣지 않는다. 추가 재현(T1~T4)은 OFFSET_FLUSH_MS로 바꾼다.
+      CONNECT_OFFSET_FLUSH_INTERVAL_MS: ${OFFSET_FLUSH_MS:-60000}
+      CONNECT_PLUGIN_PATH: /usr/share/java,/plugins
+      CONNECT_LOG4J_ROOT_LOGLEVEL: INFO
+      CONNECT_LOG4J_LOGGERS: "org.apache.kafka.clients.consumer.internals.AbstractCoordinator=DEBUG,org.apache.kafka.clients.consumer.internals.ConsumerCoordinator=DEBUG,io.tabular.iceberg.connect=DEBUG,org.reflections=ERROR"
+      CONNECT_LOG4J_APPENDER_STDOUT_LAYOUT_CONVERSIONPATTERN: "[%d] %p [%t] %m (%c)%n"
+      AWS_REGION: us-east-1
+    volumes:
+      - ./plugins/iceberg-kafka-connect-runtime-0.6.18:/plugins/iceberg-kafka-connect-runtime-0.6.18:ro
+      - ./logs:/repro-logs
+    # 로그를 stdout과 파일(logs/connect.log)에 같이 남긴다.
+    command: ["bash", "-c", "set -o pipefail; /etc/confluent/docker/run 2>&1 | tee -a /repro-logs/connect.log"]
+    networks:
+      - concert-network
+
+volumes:
+  s3-data:
+
+networks:
+  concert-network:
+    external: true
+    name: ${CONCERT_NETWORK:-hhplus-concert_concert-network}
