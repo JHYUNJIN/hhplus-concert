@@ -4,6 +4,7 @@
 예)
   python3 scripts/connector.py recreate --scenario S2
   python3 scripts/connector.py recreate --scenario S5 --set iceberg.kafka.session.timeout.ms=90000
+  python3 scripts/connector.py recreate --base avro.json --scenario A1   # Avro 분석 토픽
   python3 scripts/connector.py status
   python3 scripts/connector.py delete
 """
@@ -55,8 +56,8 @@ def delete():
     sys.exit("connector still present after delete")
 
 
-def build_config(overrides):
-    with open(os.path.join(ROOT, "connectors", "base.json")) as f:
+def build_config(overrides, base="base.json"):
+    with open(os.path.join(ROOT, "connectors", base)) as f:
         cfg = json.load(f)
     for kv in overrides:
         k, v = kv.split("=", 1)
@@ -65,10 +66,10 @@ def build_config(overrides):
     return cfg
 
 
-def recreate(scenario, overrides):
+def recreate(scenario, overrides, base="base.json"):
     delete()
     time.sleep(5)
-    cfg = build_config(overrides)
+    cfg = build_config(overrides, base)
     utc, kst = now_str()
     code, body = call("POST", "/connectors", {"name": NAME, "config": cfg})
     print("POST", code, json.dumps(body)[:300])
@@ -85,9 +86,10 @@ def main():
     p.add_argument("cmd", choices=["recreate", "delete", "status", "config"])
     p.add_argument("--scenario", default="-")
     p.add_argument("--set", action="append", default=[])
+    p.add_argument("--base", default="base.json", help="connectors/ 아래 기본 설정 파일(예: avro.json)")
     a = p.parse_args()
     if a.cmd == "recreate":
-        recreate(a.scenario, a.set)
+        recreate(a.scenario, a.set, a.base)
     elif a.cmd == "delete":
         delete()
     elif a.cmd == "status":
