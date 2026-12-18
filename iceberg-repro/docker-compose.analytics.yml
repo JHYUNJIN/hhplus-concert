@@ -1,0 +1,39 @@
+# 분석 적재 확장: Schema Registry(Avro)와 StarRocks. docker-compose.iceberg.yml과 같은 프로젝트(-p iceberg-repro)로 띄운다.
+# 실행: docker compose -p iceberg-repro -f iceberg-repro/docker-compose.iceberg.yml -f iceberg-repro/docker-compose.analytics.yml up -d
+
+services:
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.6.0   # 브로커와 같은 버전
+    container_name: iceberg-repro-schema-registry
+    hostname: schema-registry
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: broker1:29092,broker2:29093,broker3:29094
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+    ports:
+      - "8085:8081"   # 호스트 8081은 user-service가 쓴다
+    networks:
+      concert-network:
+        aliases: [schema-registry]
+
+  # all-in-one(FE+BE 한 컨테이너). 로컬 학습용이다. 3.3-latest는 받은 시점(2026-12-19)의 3.3 최신 빌드다.
+  starrocks:
+    image: starrocks/allin1-ubuntu:3.3-latest
+    container_name: iceberg-repro-starrocks
+    hostname: starrocks
+    depends_on:
+      - iceberg-rest
+    environment:
+      AWS_REGION: us-east-1   # 없으면 Iceberg 데이터 파일을 읽을 때 리전을 못 찾는다(S3 호환 저장소여도 필요)
+    ports:
+      - "9030:9030"   # MySQL 프로토콜(FE 쿼리)
+      - "8030:8030"   # FE HTTP
+    volumes:
+      - starrocks-data:/data/deploy/starrocks/fe/meta
+    networks:
+      concert-network:
+        aliases: [starrocks]
+
+volumes:
+  starrocks-data:

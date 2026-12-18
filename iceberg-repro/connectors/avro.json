@@ -1,0 +1,23 @@
+{
+  "connector.class": "io.tabular.iceberg.connect.IcebergSinkConnector",
+  "tasks.max": "2",
+  "topics": "analytics.payment.success",
+  "iceberg.tables": "analytics.payment_success",
+  "iceberg.tables.auto-create-enabled": "true",
+  "iceberg.control.topic": "control-iceberg",
+  "iceberg.control.commit.interval-ms": "60000",
+  "iceberg.control.commit.timeout-ms": "30000",
+
+  "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+  "value.converter": "io.confluent.connect.avro.AvroConverter",
+  "value.converter.schema.registry.url": "http://schema-registry:8081",
+
+  "iceberg.catalog.type": "rest",
+  "iceberg.catalog.uri": "http://iceberg-rest:8181",
+  "iceberg.catalog.io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
+  "iceberg.catalog.s3.endpoint": "http://s3:8333",
+  "iceberg.catalog.s3.path-style-access": "true",
+  "iceberg.catalog.s3.access-key-id": "admin",
+  "iceberg.catalog.s3.secret-access-key": "password",
+  "iceberg.catalog.client.region": "us-east-1"
+}
