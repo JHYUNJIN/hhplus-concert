@@ -12,6 +12,7 @@ import kr.hhplus.be.server.payment.domain.enums.PaymentStatus;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentCommand;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentResult;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentTransactionResult;
+import kr.hhplus.be.server.payment.port.out.PaymentAnalyticsPublisher;
 import kr.hhplus.be.server.payment.usecase.PaymentInteractor;
 import kr.hhplus.be.server.payment.usecase.PaymentManager;
 import kr.hhplus.be.server.queue.adapter.out.persistence.QueueTokenManager;
@@ -28,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -50,6 +52,8 @@ class PaymentInteractorTest {
 
     @Mock
     private EventPublisher eventPublisher;
+    @Mock
+    private PaymentAnalyticsPublisher paymentAnalyticsPublisher;
     @Mock
     private PaymentManager paymentManager;
     @Mock
@@ -108,6 +112,7 @@ class PaymentInteractorTest {
         verify(distributedLockManager, times(2)).executeWithLockHasReturn(anyString(), any()); // 유저 락, 예약 락
         verify(paymentManager, times(1)).processPayment(paymentCommand, queueToken);
         verify(eventPublisher, times(1)).publish(any(PaymentSuccessEvent.class));
+        verify(paymentAnalyticsPublisher, times(1)).publishPaymentSuccess(eq(transactionResult), any(Instant.class));
 
         assertThat(result.payment().status()).isEqualTo(PaymentStatus.SUCCESS);
         assertThat(result.reservation().status()).isEqualTo(ReservationStatus.SUCCESS);
@@ -129,6 +134,7 @@ class PaymentInteractorTest {
         verify(distributedLockManager, never()).executeWithLockHasReturn(anyString(), any());
         verify(paymentManager, never()).processPayment(any(), any());
         verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
+        verify(paymentAnalyticsPublisher, never()).publishPaymentSuccess(any(), any());
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.INVALID_QUEUE_TOKEN);
     }
@@ -143,6 +149,7 @@ class PaymentInteractorTest {
 
         verify(paymentManager, never()).processPayment(any(), any());
         verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
+        verify(paymentAnalyticsPublisher, never()).publishPaymentSuccess(any(), any());
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.INVALID_QUEUE_TOKEN);
     }
@@ -159,6 +166,7 @@ class PaymentInteractorTest {
                 () -> paymentInteractor.payment(paymentCommand));
 
         verify(eventPublisher, never()).publish(any(PaymentSuccessEvent.class));
+        verify(paymentAnalyticsPublisher, never()).publishPaymentSuccess(any(), any());
 
         assertThat(customException.getErrorCode()).isEqualTo(ErrorCode.INSUFFICIENT_BALANCE);
     }

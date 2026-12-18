@@ -8,6 +8,7 @@ import kr.hhplus.be.server.payment.port.in.PaymentInput;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentCommand;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentResult;
 import kr.hhplus.be.server.payment.port.in.dto.PaymentTransactionResult;
+import kr.hhplus.be.server.payment.port.out.PaymentAnalyticsPublisher;
 import kr.hhplus.be.server.queue.adapter.out.persistence.QueueTokenManager;
 import kr.hhplus.be.server.queue.domain.QueueToken;
 import kr.hhplus.be.server.queue.domain.QueueTokenUtil;
@@ -16,11 +17,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+
 @Component
 @RequiredArgsConstructor
 public class PaymentInteractor implements PaymentInput {
 
     private final EventPublisher eventPublisher;
+    private final PaymentAnalyticsPublisher paymentAnalyticsPublisher;
     private final PaymentManager paymentManager;
     private final QueueTokenManager queueTokenManager;
     private final DistributedLockManager distributedLockManager;
@@ -46,6 +50,8 @@ public class PaymentInteractor implements PaymentInput {
                         () -> paymentManager.processPayment(command, queueToken)));
 
         eventPublisher.publish(PaymentSuccessEvent.from(paymentTransactionResult));
+        // 분석 이벤트는 시간대가 없는 LocalDateTime 대신 UTC 기준 Instant로 시각을 만든다
+        paymentAnalyticsPublisher.publishPaymentSuccess(paymentTransactionResult, Instant.now());
         return PaymentResult.from(paymentTransactionResult);
 
     }
