@@ -35,5 +35,22 @@ services:
       concert-network:
         aliases: [starrocks]
 
+  # Iceberg 유지보수(컴팩션, 스냅샷 만료). 평소에는 안 뜨고 scripts/maintenance.sh가 한 번 실행한다.
+  spark-maintenance:
+    image: apache/spark:3.5.3
+    container_name: iceberg-repro-spark-maintenance
+    profiles: ["maintenance"]
+    user: root
+    environment:
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: admin
+      AWS_SECRET_ACCESS_KEY: password
+    volumes:
+      - ./maintenance:/maintenance:ro
+      - spark-ivy:/tmp/ivy
+    networks:
+      - concert-network
+
 volumes:
   starrocks-data:
+  spark-ivy:
