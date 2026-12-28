@@ -39,7 +39,8 @@ public class UserApiClient {
                                 Mono.error(new CustomException(ErrorCode.EXTERNAL_API_ERROR, "User Service 서버 오류: " + errorBody))
                         )
                 )
-                .bodyToMono(BigDecimal.class);
+                .bodyToMono(UserPointResponse.class)
+                .map(UserPointResponse::amount);
     }
 
     /**
@@ -50,8 +51,8 @@ public class UserApiClient {
      */
     public Mono<BigDecimal> chargeUserBalance(UUID userId, BigDecimal amount) {
         return userServiceWebClient.post()
-                .uri("/api/v1/users/{userId}/charge", userId)
-                .bodyValue(amount) // 요청 본문에 금액을 직접 전달
+                .uri("/api/v1/users/{userId}/points", userId)
+                .bodyValue(new ChargePointRequest(amount))
                 .retrieve()
                 .onStatus(status -> status.is4xxClientError(), clientResponse ->
                         clientResponse.bodyToMono(String.class).flatMap(errorBody -> {
@@ -66,7 +67,8 @@ public class UserApiClient {
                                 Mono.error(new CustomException(ErrorCode.EXTERNAL_API_ERROR, "User Service 서버 오류: " + errorBody))
                         )
                 )
-                .bodyToMono(BigDecimal.class);
+                .bodyToMono(UserPointResponse.class)
+                .map(UserPointResponse::amount);
     }
 
     /**
@@ -78,7 +80,7 @@ public class UserApiClient {
     public Mono<BigDecimal> useUserBalance(UUID userId, BigDecimal amount) {
         return userServiceWebClient.post()
                 .uri("/api/v1/users/{userId}/use", userId)
-                .bodyValue(amount) // 요청 본문에 금액을 직접 전달
+                .bodyValue(new PointAmountRequest(amount))
                 .retrieve()
                 .onStatus(status -> status.is4xxClientError(), clientResponse ->
                         clientResponse.bodyToMono(String.class).flatMap(errorBody -> {
@@ -96,7 +98,8 @@ public class UserApiClient {
                                 Mono.error(new CustomException(ErrorCode.EXTERNAL_API_ERROR, "User Service 서버 오류: " + errorBody))
                         )
                 )
-                .bodyToMono(BigDecimal.class);
+                .bodyToMono(UserPointResponse.class)
+                .map(UserPointResponse::amount);
     }
 
     /**
@@ -108,7 +111,7 @@ public class UserApiClient {
     public Mono<BigDecimal> refundUserBalance(UUID userId, BigDecimal amount) {
         return userServiceWebClient.post()
                 .uri("/api/v1/users/{userId}/refund", userId)
-                .bodyValue(amount) // 요청 본문에 금액을 직접 전달
+                .bodyValue(new PointAmountRequest(amount))
                 .retrieve()
                 .onStatus(status -> status.is4xxClientError(), clientResponse ->
                         clientResponse.bodyToMono(String.class).flatMap(errorBody -> {
@@ -123,7 +126,8 @@ public class UserApiClient {
                                 Mono.error(new CustomException(ErrorCode.EXTERNAL_API_ERROR, "User Service 서버 오류: " + errorBody))
                         )
                 )
-                .bodyToMono(BigDecimal.class);
+                .bodyToMono(UserPointResponse.class)
+                .map(UserPointResponse::amount);
     }
 
     /**

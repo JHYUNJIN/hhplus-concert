@@ -55,6 +55,39 @@ public class UserService {
         return userRepository.findById(userId).orElseThrow();
     }
 
+    /** 결제 차감. 잔액 확인과 차감을 한 문장으로 처리해 동시 결제에도 잔액이 음수가 되지 않는다. */
+    @Transactional
+    public User usePoint(UUID userId, BigDecimal amount) throws CustomException {
+        if (amount == null || amount.signum() <= 0) {
+            throw new CustomException(ErrorCode.INVALID_USE_AMOUNT);
+        }
+
+        if (userRepository.usePoint(userId, amount) == 0) {
+            // 반영된 행이 없으면 유저가 없거나 잔액이 부족한 경우다.
+            if (!userRepository.existsById(userId)) {
+                throw new CustomException(ErrorCode.USER_NOT_FOUND);
+            }
+            log.warn("잔액 부족: USER_ID - {}, 요청 금액 - {}", userId, amount);
+            throw new CustomException(ErrorCode.INSUFFICIENT_BALANCE);
+        }
+
+        return userRepository.findById(userId).orElseThrow();
+    }
+
+    /** 결제 실패 보상 환불. 최소 충전 금액 제한 없이 차감했던 금액을 그대로 되돌린다. */
+    @Transactional
+    public User refundPoint(UUID userId, BigDecimal amount) throws CustomException {
+        if (amount == null || amount.signum() <= 0) {
+            throw new CustomException(ErrorCode.INVALID_CHARGE_AMOUNT);
+        }
+
+        if (userRepository.chargePoint(userId, amount) == 0) {
+            throw new CustomException(ErrorCode.USER_NOT_FOUND);
+        }
+
+        return userRepository.findById(userId).orElseThrow();
+    }
+
     private User findUser(UUID userId) throws CustomException {
         try {
             return userRepository.findById(userId)

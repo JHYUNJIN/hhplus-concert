@@ -76,8 +76,8 @@ analytics:
     topic: analytics.payment.success
     schema-registry-url: http://localhost:8085
 
-user-service: # user-service URL 추가
-  url: http://localhost:8081
+user-service: # @LoadBalanced WebClient라서 host를 Eureka 서비스 이름으로 해석한다. localhost를 쓰면 503이 난다.
+  url: http://user-service
 
 logging:
   level:

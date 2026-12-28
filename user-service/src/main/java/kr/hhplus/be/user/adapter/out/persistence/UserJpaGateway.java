@@ -38,6 +38,11 @@ public class UserJpaGateway implements UserRepository {
     }
 
     @Override
+    public int usePoint(UUID userId, BigDecimal amount) {
+        return jpaUserRepository.usePoint(userId.toString(), amount);
+    }
+
+    @Override
     public void deleteAll() {
         jpaUserRepository.deleteAll();
     }

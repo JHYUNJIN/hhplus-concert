@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import kr.hhplus.be.user.adapter.in.web.response.UserPointResponse;
 import kr.hhplus.be.user.domain.User;
 import kr.hhplus.be.user.adapter.in.web.request.ChargePointRequest;
+import kr.hhplus.be.user.adapter.in.web.request.PointAmountRequest;
 import kr.hhplus.be.user.common.exception.CustomException;
 import kr.hhplus.be.user.usecase.UserService;
 import lombok.RequiredArgsConstructor;
@@ -129,6 +130,54 @@ public class UserController {
     ) throws CustomException {
         log.debug("@#chargePoint userId: {}, point: {}", userId, request.point());
         User user = userService.chargePoint(userId, request.point());
+
+        return ResponseEntity.ok(UserPointResponse.from(user));
+    }
+
+    @Operation(
+            summary = "유저 포인트 차감",
+            description = "{userId}에 해당하는 유저의 포인트를 결제 금액만큼 차감 (잔액 부족 시 400)"
+    )
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "차감 성공",
+                    content = @Content(schema = @Schema(implementation = UserPointResponse.class))
+            ),
+            @ApiResponse(responseCode = "404", description = "유저 찾을 수 없음"),
+            @ApiResponse(responseCode = "400", description = "잔액 부족 또는 잘못된 금액")
+    })
+    @PostMapping("/{userId}/use")
+    public ResponseEntity<UserPointResponse> usePoint(
+            @PathVariable UUID userId,
+            @RequestBody PointAmountRequest request
+    ) throws CustomException {
+        log.debug("@#usePoint userId: {}, amount: {}", userId, request.amount());
+        User user = userService.usePoint(userId, request.amount());
+
+        return ResponseEntity.ok(UserPointResponse.from(user));
+    }
+
+    @Operation(
+            summary = "유저 포인트 환불",
+            description = "결제 실패 보상으로 차감했던 포인트를 되돌림"
+    )
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "환불 성공",
+                    content = @Content(schema = @Schema(implementation = UserPointResponse.class))
+            ),
+            @ApiResponse(responseCode = "404", description = "유저 찾을 수 없음"),
+            @ApiResponse(responseCode = "400", description = "잘못된 금액")
+    })
+    @PostMapping("/{userId}/refund")
+    public ResponseEntity<UserPointResponse> refundPoint(
+            @PathVariable UUID userId,
+            @RequestBody PointAmountRequest request
+    ) throws CustomException {
+        log.debug("@#refundPoint userId: {}, amount: {}", userId, request.amount());
+        User user = userService.refundPoint(userId, request.amount());
 
         return ResponseEntity.ok(UserPointResponse.from(user));
     }
