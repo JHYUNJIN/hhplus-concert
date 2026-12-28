@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import kr.hhplus.be.server.concert.usecase.ConcertService;
@@ -191,4 +192,57 @@ public class ConcertServiceTest {
         assertThat(results).isEmpty();
     }
 
+
+    @Test
+    @DisplayName("콘서트 생성: 오픈 시간을 생략하면 생성 시각으로 채워 open_time NOT NULL을 만족한다")
+    void createConcert_defaultsOpenTime() {
+        // 실제 저장소처럼 id를 부여해 돌려준다
+        when(concertRepository.save(any(Concert.class))).thenAnswer(inv -> {
+            Concert c = inv.getArgument(0);
+            return Concert.builder().id(UUID.randomUUID()).title(c.title()).artist(c.artist())
+                    .openTime(c.openTime()).createdAt(c.createdAt()).build();
+        });
+        LocalDateTime before = LocalDateTime.now();
+
+        Concert created = concertService.createConcert("GD 콘서트", "GD", null);
+
+        assertThat(created.openTime()).isNotNull();
+        assertThat(created.openTime()).isAfterOrEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("콘서트 생성: 오픈 시간을 주면 그 값을 그대로 쓴다")
+    void createConcert_usesGivenOpenTime() {
+        // 실제 저장소처럼 id를 부여해 돌려준다
+        when(concertRepository.save(any(Concert.class))).thenAnswer(inv -> {
+            Concert c = inv.getArgument(0);
+            return Concert.builder().id(UUID.randomUUID()).title(c.title()).artist(c.artist())
+                    .openTime(c.openTime()).createdAt(c.createdAt()).build();
+        });
+        LocalDateTime openTime = LocalDateTime.of(2027, 1, 10, 10, 0);
+
+        Concert created = concertService.createConcert("GD 콘서트", "GD", openTime);
+
+        assertThat(created.openTime()).isEqualTo(openTime);
+    }
+
+    @Test
+    @DisplayName("날짜 생성: 좌석 50개를 만들고, 날짜의 예약 가능 좌석 수도 50으로 채워 응답과 예약 가능 날짜 조회에 쓰인다")
+    void createConcertDateWithSeat_setsAvailableSeatCount() {
+        UUID dateId = UUID.randomUUID();
+        when(concertRepository.existsById(concertId)).thenReturn(true);
+        when(concertDateRepository.save(any(ConcertDate.class))).thenAnswer(inv -> {
+            ConcertDate d = inv.getArgument(0);
+            return ConcertDate.builder().id(dateId).concertId(d.concertId()).date(d.date())
+                    .deadline(d.deadline()).availableSeatCount(d.availableSeatCount()).build();
+        });
+        when(concertDateRepository.findById(dateId)).thenAnswer(inv -> Optional.of(
+                ConcertDate.builder().id(dateId).concertId(concertId).availableSeatCount(50L).build()));
+
+        ConcertDate created = concertService.createConcertDateWithSeat(
+                concertId, LocalDateTime.now().plusDays(7), LocalDateTime.now().plusDays(6));
+
+        assertThat(created.availableSeatCount()).isEqualTo(50L);
+        verify(seatRepository, times(50)).save(any(Seat.class));
+    }
 }

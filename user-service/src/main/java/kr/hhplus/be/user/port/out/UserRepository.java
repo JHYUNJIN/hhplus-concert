@@ -13,5 +13,8 @@ public interface UserRepository {
     boolean existsById(UUID userId);
     int chargePoint(UUID userId, BigDecimal amount);
 
+    /** 잔액이 amount 이상일 때만 차감하고, 반영된 행 수를 반환한다. */
+    int usePoint(UUID userId, BigDecimal amount);
+
     void deleteAll();
 }

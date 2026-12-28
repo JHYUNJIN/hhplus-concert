@@ -1,0 +1,4 @@
+# 테스트에서는 main의 bootstrap.yml(config server, Eureka)을 가리고 설정 서버 없이 띄운다.
+spring:
+  application:
+    name: user-service

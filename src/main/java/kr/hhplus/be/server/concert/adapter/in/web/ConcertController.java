@@ -45,7 +45,8 @@ public class ConcertController {
     ) {
         Concert concert = concertService.createConcert(
                 concertRequest.title(),
-                concertRequest.artist()
+                concertRequest.artist(),
+                concertRequest.openTime() == null ? null : LocalDateTime.parse(concertRequest.openTime())
         );
         return ResponseEntity
                 .status(201) // 201 Created

@@ -31,6 +31,8 @@ import java.util.UUID;
 @Slf4j
 public class ConcertService implements GetConcertDateUseCase {
 
+    private static final int SEATS_PER_DATE = 50;
+
     private final ConcertRepository concertRepository;
     private final ConcertDateRepository concertDateRepository;
     private final SeatRepository seatRepository;
@@ -42,11 +44,13 @@ public class ConcertService implements GetConcertDateUseCase {
     }
 
     // 콘서트 생성
-    public Concert createConcert(String title, String artist) {
+    public Concert createConcert(String title, String artist, LocalDateTime openTime) {
+        LocalDateTime now = LocalDateTime.now();
         Concert concert = Concert.builder()
                 .title(title)
                 .artist(artist)
-                .createdAt(LocalDateTime.now())
+                .openTime(openTime != null ? openTime : now) // open_time은 NOT NULL. 생략하면 즉시 오픈
+                .createdAt(now)
                 .build();
         Concert savedConcert = concertRepository.save(concert);
         ConcertEntity concertEntity = ConcertEntity.from(savedConcert);
@@ -66,6 +70,7 @@ public class ConcertService implements GetConcertDateUseCase {
                 .concertId(concertId)
                 .date(date)
                 .deadline(deadline)
+                .availableSeatCount((long) SEATS_PER_DATE) // 좌석을 SEATS_PER_DATE개 만들므로 처음부터 채운다 (예약 가능 날짜 조회 조건)
                 .build();
 
         // 2. 콘서트 날짜 생성
@@ -148,7 +153,7 @@ public class ConcertService implements GetConcertDateUseCase {
         // 좌석 생성 로직 (예: 50개의 좌석 생성) 1~10:vip 11~30:premium 31~50:normal
         // 좌석별 가격 설정 (예: vip 170000, premium 130000, normal 90000)
         SeatStatus seatStatus = SeatStatus.AVAILABLE;
-        for (int i = 1; i <= 50; i++) {
+        for (int i = 1; i <= SEATS_PER_DATE; i++) {
             SeatGrade seatGrade;
             BigDecimal price;
             if (i <= 10) {
